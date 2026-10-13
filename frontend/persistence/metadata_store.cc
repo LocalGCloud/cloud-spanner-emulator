@@ -327,9 +327,12 @@ absl::Status MetadataStore::Load() {
         info.create_time = inst_json.value("createTime", "");
         info.update_time =
             inst_json.value("updateTime", info.create_time);
+        // Since version 6 an instance's capacity is saved as a node count or
+        // as processing units, never both. An instance created with neither,
+        // which CreateInstance accepts, is saved with both at zero.
         if (info.node_count < 0 || info.processing_units < 0 ||
-            (version >= 6 &&
-             ((info.node_count > 0) == (info.processing_units > 0)))) {
+            (version >= 6 && info.node_count > 0 &&
+             info.processing_units > 0)) {
           return data_loss(absl::StrCat(
               "Invalid persisted capacity for ", inst_name, " in ",
               metadata_path_));

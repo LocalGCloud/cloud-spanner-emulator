@@ -191,6 +191,88 @@ TEST(MetadataStoreTest, UpdatedInstanceSurvivesReload) {
   std::filesystem::remove_all(dir);
 }
 
+// CreateInstance accepts a request with neither a node count nor processing
+// units, and its handler then saves the instance with these two calls. The
+// saved file used to be rejected by Load, so the emulator could not start
+// again on that data directory.
+TEST(MetadataStoreTest, InstanceWithoutCapacitySurvivesReload) {
+  const std::string dir = MakeTempDir("instance-without-capacity");
+  const std::string name = "projects/p/instances/no-capacity";
+  const std::string other = "projects/p/instances/one-node";
+  const std::string created = "2026-04-10T00:00:00Z";
+  {
+    MetadataStore store(dir);
+    store.AddInstance(name, "Test Instance", "emulator-config", 0, {}, created,
+                      created);
+    store.UpdateInstanceNodeCount(name, 0);
+    store.AddInstance(other, "One node", "emulator-config", 1000, {}, created,
+                      created);
+    store.UpdateInstanceNodeCount(other, 1);
+    ASSERT_TRUE(store.Save().ok());
+  }
+  {
+    MetadataStore restored(dir);
+    const absl::Status status = restored.Load();
+    ASSERT_TRUE(status.ok()) << status;
+    const auto instances = restored.instances();
+    ASSERT_EQ(instances.size(), 2);
+    EXPECT_EQ(instances.at(name).display_name, "Test Instance");
+    EXPECT_EQ(instances.at(name).node_count, 0);
+    EXPECT_EQ(instances.at(name).processing_units, 0);
+    EXPECT_EQ(instances.at(other).node_count, 1);
+    EXPECT_EQ(instances.at(other).processing_units, 0);
+    // What was loaded can be saved and loaded again.
+    ASSERT_TRUE(restored.Save().ok());
+  }
+  {
+    MetadataStore restored_again(dir);
+    ASSERT_TRUE(restored_again.Load().ok());
+    EXPECT_EQ(restored_again.instances().size(), 2);
+  }
+  std::filesystem::remove_all(dir);
+}
+
+// The two capacity states no code path saves stay rejected.
+TEST(MetadataStoreTest, RejectsCapacityThatIsNeverSaved) {
+  const std::string dir = MakeTempDir("invalid-capacity");
+  const std::string name = "projects/p/instances/i1";
+  {
+    MetadataStore store(dir);
+    store.AddInstance(name, "i1", "emulator-config", 1000, {},
+                      "2026-04-10T00:00:00Z", "2026-04-10T00:00:00Z");
+    store.UpdateInstanceNodeCount(name, 1);
+    ASSERT_TRUE(store.Save().ok());
+  }
+  std::ifstream input(dir + "/metadata.json");
+  const json saved = json::parse(input);
+  input.close();
+  ASSERT_EQ(saved["instances"][name]["nodeCount"], 1);
+  ASSERT_EQ(saved["instances"][name]["processingUnits"], 0);
+
+  auto load_with = [&](int node_count, int processing_units) {
+    json changed = saved;
+    changed["instances"][name]["nodeCount"] = node_count;
+    changed["instances"][name]["processingUnits"] = processing_units;
+    std::ofstream(dir + "/metadata.json") << changed.dump();
+    MetadataStore store(dir);
+    return store.Load();
+  };
+  EXPECT_THAT(load_with(1, 1000),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       testing::HasSubstr("Invalid persisted capacity")));
+  EXPECT_THAT(load_with(-1, 0),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       testing::HasSubstr("Invalid persisted capacity")));
+  EXPECT_THAT(load_with(0, -100),
+              StatusIs(absl::StatusCode::kDataLoss,
+                       testing::HasSubstr("Invalid persisted capacity")));
+  // The states that are saved: nodes only, units only, and neither.
+  EXPECT_TRUE(load_with(2, 0).ok());
+  EXPECT_TRUE(load_with(0, 500).ok());
+  EXPECT_TRUE(load_with(0, 0).ok());
+  std::filesystem::remove_all(dir);
+}
+
 TEST(MetadataStoreTest, ReconcilesPendingOperationAfterCrossStoreCrash) {
   const std::string dir = MakeTempDir("pending-operation");
   ::google::longrunning::Operation operation;
