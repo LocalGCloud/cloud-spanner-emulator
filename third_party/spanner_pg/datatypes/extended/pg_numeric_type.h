@@ -60,6 +60,13 @@ absl::StatusOr<googlesql::Value> CreatePgNumericValue(
 absl::StatusOr<googlesql::Value> CreatePgNumericValueWithMemoryContext(
     absl::string_view numeric_string);
 
+// Create a googlesql::Value from `normalized_numeric`, a string that
+// `GetPgNumericNormalizedValue` returned earlier. It is not parsed again, so
+// this needs no PG memory context; the emulator's persistent storage uses it to
+// read stored values back.
+googlesql::Value CreatePgNumericValueFromNormalized(
+    const absl::Cord& normalized_numeric);
+
 // Retrieves an `absl::Cord` normalized representation of PG.NUMERIC value from
 // the GoogleSQL `value`. Returns error if `value` doesn't contain non-NULL
 // value of PG.NUMERIC.

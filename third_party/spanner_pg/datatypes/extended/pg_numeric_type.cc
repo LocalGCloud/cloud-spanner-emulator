@@ -394,6 +394,13 @@ absl::StatusOr<googlesql::Value> CreatePgNumericValueWithPrecisionAndScale(
       googlesql::ValueContent::Create(new PgNumericRef(normalized)));
 }
 
+googlesql::Value CreatePgNumericValueFromNormalized(
+    const absl::Cord& normalized_numeric) {
+  return googlesql::Value::Extended(
+      GetPgNumericType(),
+      googlesql::ValueContent::Create(new PgNumericRef(normalized_numeric)));
+}
+
 absl::StatusOr<absl::Cord> GetPgNumericNormalizedValue(
     const googlesql::Value& value) {
   GOOGLESQL_RET_CHECK(!value.is_null());

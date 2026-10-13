@@ -18,18 +18,27 @@
 
 #include <cstdint>
 #include <cstring>
-
-#include "absl/log/absl_log.h"
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "google/spanner/v1/type.pb.h"
 #include "googlesql/public/json_value.h"
 #include "googlesql/public/numeric_value.h"
+#include "googlesql/public/simple_token_list.h"
 #include "googlesql/public/types/type.h"
 #include "googlesql/public/uuid_value.h"
 #include "googlesql/public/value.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/cord.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
 #include "absl/time/time.h"
+#include "third_party/spanner_pg/datatypes/extended/pg_jsonb_type.h"
+#include "third_party/spanner_pg/datatypes/extended/pg_numeric_type.h"
+#include "third_party/spanner_pg/datatypes/extended/spanner_extended_type.h"
+#include "googlesql/base/status_macros.h"
 
 namespace google {
 namespace spanner {
@@ -37,6 +46,17 @@ namespace emulator {
 namespace backend {
 
 namespace {
+
+using ::google::spanner::v1::TypeAnnotationCode;
+using ::postgres_translator::spangres::datatypes::CreatePgJsonbValueFromNormalized;
+using ::postgres_translator::spangres::datatypes::CreatePgNumericValueFromNormalized;
+using ::postgres_translator::spangres::datatypes::GetPgJsonbArrayType;
+using ::postgres_translator::spangres::datatypes::GetPgJsonbNormalizedValue;
+using ::postgres_translator::spangres::datatypes::GetPgJsonbType;
+using ::postgres_translator::spangres::datatypes::GetPgNumericArrayType;
+using ::postgres_translator::spangres::datatypes::GetPgNumericNormalizedValue;
+using ::postgres_translator::spangres::datatypes::GetPgNumericType;
+using ::postgres_translator::spangres::datatypes::SpannerExtendedType;
 
 // Type tags for value encoding.
 constexpr uint8_t kTagInvalid = 0x00;
@@ -53,6 +73,13 @@ constexpr uint8_t kTagJson = 0x0A;
 constexpr uint8_t kTagArray = 0x0B;
 constexpr uint8_t kTagFloat = 0x0C;
 constexpr uint8_t kTagUuid = 0x0D;
+constexpr uint8_t kTagTokenList = 0x0E;
+constexpr uint8_t kTagPgNumeric = 0x0F;
+constexpr uint8_t kTagPgJsonb = 0x10;
+// An array of PG.NUMERIC or PG.JSONB. It has its own tag because kTagArray is
+// followed by a type kind alone, and builds without the PG types could write
+// that form for an array with only NULL elements.
+constexpr uint8_t kTagPgArray = 0x11;
 
 // Little-endian encoding helpers for cross-architecture portability.
 void AppendInt64LE(std::string* out, int64_t val) {
@@ -167,6 +194,8 @@ const googlesql::Type* TypeForKind(googlesql::TypeKind type_kind) {
       return googlesql::types::JsonType();
     case googlesql::TYPE_UUID:
       return googlesql::types::UuidType();
+    case googlesql::TYPE_TOKENLIST:
+      return googlesql::types::TokenListType();
     default:
       return nullptr;
   }
@@ -197,32 +226,126 @@ const googlesql::ArrayType* ArrayTypeForElementKind(
       return googlesql::types::JsonArrayType();
     case googlesql::TYPE_UUID:
       return googlesql::types::UuidArrayType();
+    case googlesql::TYPE_TOKENLIST:
+      return googlesql::types::TokenListArrayType();
     default:
       return nullptr;
   }
 }
 
-}  // namespace
+// Returns PG_NUMERIC or PG_JSONB when `type` is that type, and
+// TYPE_ANNOTATION_CODE_UNSPECIFIED for every other type.
+TypeAnnotationCode StoredExtendedTypeCode(const googlesql::Type* type) {
+  if (!type->IsExtendedType()) {
+    return TypeAnnotationCode::TYPE_ANNOTATION_CODE_UNSPECIFIED;
+  }
+  const TypeAnnotationCode code =
+      static_cast<const SpannerExtendedType*>(type)->code();
+  if (code == TypeAnnotationCode::PG_NUMERIC ||
+      code == TypeAnnotationCode::PG_JSONB) {
+    return code;
+  }
+  return TypeAnnotationCode::TYPE_ANNOTATION_CODE_UNSPECIFIED;
+}
 
-std::string EncodeValue(const googlesql::Value& value) {
-  std::string result;
+// Returns the array type with elements of `element_type`, or nullptr when the
+// codec does not store such arrays.
+const googlesql::ArrayType* ArrayTypeForElementType(
+    const googlesql::Type* element_type) {
+  switch (StoredExtendedTypeCode(element_type)) {
+    case TypeAnnotationCode::PG_NUMERIC:
+      return GetPgNumericArrayType();
+    case TypeAnnotationCode::PG_JSONB:
+      return GetPgJsonbArrayType();
+    default:
+      return ArrayTypeForElementKind(element_type->kind());
+  }
+}
+
+// Returns the type StoredExtendedTypeCode returns `code` for, or nullptr.
+const googlesql::Type* TypeForStoredExtendedCode(int32_t code) {
+  switch (code) {
+    case TypeAnnotationCode::PG_NUMERIC:
+      return GetPgNumericType();
+    case TypeAnnotationCode::PG_JSONB:
+      return GetPgJsonbType();
+    default:
+      return nullptr;
+  }
+}
+
+// Writes the type of a NULL: the type kind, followed for PG.NUMERIC and
+// PG.JSONB by the annotation code. Builds without those two types wrote the
+// kind alone; ReadScalarType returns nullptr for that form, as those builds'
+// decoder did.
+void AppendScalarType(const googlesql::Type* type, std::string* out) {
+  AppendInt32LE(out, static_cast<int32_t>(type->kind()));
+  const TypeAnnotationCode code = StoredExtendedTypeCode(type);
+  if (code != TypeAnnotationCode::TYPE_ANNOTATION_CODE_UNSPECIFIED) {
+    AppendInt32LE(out, static_cast<int32_t>(code));
+  }
+}
+
+// Reads a type written by AppendScalarType and moves `data` past it. Returns
+// nullptr for a type the codec cannot name.
+const googlesql::Type* ReadScalarType(const char** data, size_t* bytes_left) {
+  if (*bytes_left < sizeof(int32_t)) return nullptr;
+  const googlesql::TypeKind kind =
+      static_cast<googlesql::TypeKind>(ReadInt32LE(*data));
+  *data += sizeof(int32_t);
+  *bytes_left -= sizeof(int32_t);
+  if (kind != googlesql::TYPE_EXTENDED) {
+    return TypeForKind(kind);
+  }
+  if (*bytes_left < sizeof(int32_t)) return nullptr;
+  const int32_t code = ReadInt32LE(*data);
+  *data += sizeof(int32_t);
+  *bytes_left -= sizeof(int32_t);
+  return TypeForStoredExtendedCode(code);
+}
+
+// Reads a 4-byte length and that many bytes. Returns false when `data` is
+// shorter than the length says.
+bool ReadLengthPrefixed(const char* data, size_t bytes_left,
+                        absl::string_view* out) {
+  if (bytes_left < sizeof(int32_t)) return false;
+  const int32_t len = ReadInt32LE(data);
+  if (len < 0 || bytes_left - sizeof(int32_t) < static_cast<size_t>(len)) {
+    return false;
+  }
+  *out = absl::string_view(data + sizeof(int32_t), len);
+  return true;
+}
+
+absl::Status UnsupportedTypeError(const googlesql::Value& value) {
+  return absl::UnimplementedError(absl::StrCat(
+      "A value of type ", value.type()->DebugString(),
+      " cannot be stored when the emulator runs with a data directory"));
+}
+
+// Appends the encoding of `value` to `result`. On an error `result` holds a
+// partial encoding and must be discarded.
+absl::Status AppendEncodedValue(const googlesql::Value& value,
+                                std::string* result_ptr) {
+  std::string& result = *result_ptr;
 
   if (!value.is_valid()) {
     result.push_back(static_cast<char>(kTagInvalid));
-    return result;
+    return absl::OkStatus();
   }
 
   if (value.is_null()) {
     result.push_back(static_cast<char>(kTagNull));
-    // Also store the type kind so we can reconstruct the typed null.
-    int32_t type_kind = static_cast<int32_t>(value.type_kind());
-    AppendInt32LE(&result, type_kind);
+    // Also store the type so we can reconstruct the typed null. A NULL of a
+    // type the codec cannot name (PROTO, ENUM) decodes as the invalid value,
+    // which is what a column that was never written reads as.
     if (value.type_kind() == googlesql::TYPE_ARRAY) {
-      int32_t element_kind =
-          static_cast<int32_t>(value.type()->AsArray()->element_type()->kind());
-      AppendInt32LE(&result, element_kind);
+      AppendInt32LE(&result, static_cast<int32_t>(googlesql::TYPE_ARRAY));
+      AppendScalarType(value.type()->AsArray()->element_type(), &result);
+    } else {
+      AppendScalarType(value.type(), &result);
     }
-    return result;
+    return absl::OkStatus();
   }
 
   switch (value.type_kind()) {
@@ -288,26 +411,71 @@ std::string EncodeValue(const googlesql::Value& value) {
       value.uuid_value().value().SerializeAndAppendToBytes(&result);
       break;
     }
+    case googlesql::TYPE_TOKENLIST: {
+      result.push_back(static_cast<char>(kTagTokenList));
+      AppendLengthPrefixedString(&result, value.tokenlist_value().GetBytes());
+      break;
+    }
+    case googlesql::TYPE_EXTENDED: {
+      // Both PG types are stored as their normalized text.
+      switch (StoredExtendedTypeCode(value.type())) {
+        case TypeAnnotationCode::PG_NUMERIC: {
+          GOOGLESQL_ASSIGN_OR_RETURN(const absl::Cord normalized,
+                                     GetPgNumericNormalizedValue(value));
+          result.push_back(static_cast<char>(kTagPgNumeric));
+          AppendLengthPrefixedString(&result, std::string(normalized));
+          break;
+        }
+        case TypeAnnotationCode::PG_JSONB: {
+          GOOGLESQL_ASSIGN_OR_RETURN(const absl::Cord normalized,
+                                     GetPgJsonbNormalizedValue(value));
+          result.push_back(static_cast<char>(kTagPgJsonb));
+          AppendLengthPrefixedString(&result, std::string(normalized));
+          break;
+        }
+        default:
+          return UnsupportedTypeError(value);
+      }
+      break;
+    }
     case googlesql::TYPE_ARRAY: {
-      result.push_back(static_cast<char>(kTagArray));
-      int32_t element_kind =
-          static_cast<int32_t>(value.type()->AsArray()->element_type()->kind());
-      AppendInt32LE(&result, element_kind);
+      const googlesql::Type* element_type =
+          value.type()->AsArray()->element_type();
+      if (ArrayTypeForElementType(element_type) == nullptr) {
+        return UnsupportedTypeError(value);
+      }
+      const TypeAnnotationCode pg_code = StoredExtendedTypeCode(element_type);
+      if (pg_code != TypeAnnotationCode::TYPE_ANNOTATION_CODE_UNSPECIFIED) {
+        result.push_back(static_cast<char>(kTagPgArray));
+        AppendInt32LE(&result, static_cast<int32_t>(pg_code));
+      } else {
+        result.push_back(static_cast<char>(kTagArray));
+        AppendInt32LE(&result, static_cast<int32_t>(element_type->kind()));
+      }
       AppendInt32LE(&result, value.num_elements());
       for (int i = 0; i < value.num_elements(); ++i) {
-        AppendLengthPrefixedString(&result, EncodeValue(value.element(i)));
+        std::string element;
+        GOOGLESQL_RETURN_IF_ERROR(
+            AppendEncodedValue(value.element(i), &element));
+        AppendLengthPrefixedString(&result, element);
       }
       break;
     }
     default: {
-      // Unsupported type — fail explicitly rather than silently losing type
-      // information via DebugString(). Add support for new types here.
-      ABSL_LOG(FATAL) << "Unsupported type in value codec: "
-                      << value.type()->DebugString();
-      break;
+      // PROTO and ENUM, and types no column can have. Decoding a PROTO or an
+      // ENUM needs the database's proto bundle, which storage does not have.
+      return UnsupportedTypeError(value);
     }
   }
 
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<std::string> EncodeValue(const googlesql::Value& value) {
+  std::string result;
+  GOOGLESQL_RETURN_IF_ERROR(AppendEncodedValue(value, &result));
   return result;
 }
 
@@ -328,42 +496,23 @@ googlesql::Value DecodeValue(const std::string& encoded) {
 
     case kTagNull: {
       if (remaining < 4) return googlesql::Value();
-      int32_t type_kind = ReadInt32LE(data);
-      switch (static_cast<googlesql::TypeKind>(type_kind)) {
-        case googlesql::TYPE_BOOL:
-          return googlesql::values::NullBool();
-        case googlesql::TYPE_INT64:
-          return googlesql::values::NullInt64();
-        case googlesql::TYPE_FLOAT:
-          return googlesql::values::NullFloat();
-        case googlesql::TYPE_DOUBLE:
-          return googlesql::values::NullDouble();
-        case googlesql::TYPE_STRING:
-          return googlesql::values::NullString();
-        case googlesql::TYPE_BYTES:
-          return googlesql::values::NullBytes();
-        case googlesql::TYPE_TIMESTAMP:
-          return googlesql::values::NullTimestamp();
-        case googlesql::TYPE_DATE:
-          return googlesql::values::NullDate();
-        case googlesql::TYPE_NUMERIC:
-          return googlesql::values::NullNumeric();
-        case googlesql::TYPE_JSON:
-          return googlesql::values::NullJson();
-        case googlesql::TYPE_UUID:
-          return googlesql::values::NullUuid();
-        case googlesql::TYPE_ARRAY: {
-          if (remaining < 8) return googlesql::Value();
-          googlesql::TypeKind element_kind =
-              static_cast<googlesql::TypeKind>(ReadInt32LE(data + 4));
-          const googlesql::ArrayType* array_type =
-              ArrayTypeForElementKind(element_kind);
-          if (array_type == nullptr) return googlesql::Value();
-          return googlesql::values::Null(array_type);
-        }
-        default:
-          return googlesql::Value();
+      if (static_cast<googlesql::TypeKind>(ReadInt32LE(data)) ==
+          googlesql::TYPE_ARRAY) {
+        const char* cursor = data + sizeof(int32_t);
+        size_t bytes_left = remaining - sizeof(int32_t);
+        const googlesql::Type* element_type =
+            ReadScalarType(&cursor, &bytes_left);
+        if (element_type == nullptr) return googlesql::Value();
+        const googlesql::ArrayType* array_type =
+            ArrayTypeForElementType(element_type);
+        if (array_type == nullptr) return googlesql::Value();
+        return googlesql::values::Null(array_type);
       }
+      const char* cursor = data;
+      size_t bytes_left = remaining;
+      const googlesql::Type* type = ReadScalarType(&cursor, &bytes_left);
+      if (type == nullptr) return googlesql::Value();
+      return googlesql::values::Null(type);
     }
 
     case kTagBool:
@@ -449,16 +598,44 @@ googlesql::Value DecodeValue(const std::string& encoded) {
       return googlesql::Value::Uuid(*uuid);
     }
 
-    case kTagArray: {
-      if (remaining < 8) return googlesql::Value();
-      googlesql::TypeKind element_kind =
-          static_cast<googlesql::TypeKind>(ReadInt32LE(data));
-      const googlesql::ArrayType* array_type =
-          ArrayTypeForElementKind(element_kind);
-      const googlesql::Type* element_type = TypeForKind(element_kind);
-      if (array_type == nullptr || element_type == nullptr) {
+    case kTagTokenList: {
+      absl::string_view bytes;
+      if (!ReadLengthPrefixed(data, remaining, &bytes)) {
         return googlesql::Value();
       }
+      return googlesql::Value::TokenList(
+          googlesql::tokens::TokenList::FromBytesUnvalidated(
+              std::string(bytes)));
+    }
+
+    case kTagPgNumeric: {
+      absl::string_view normalized;
+      if (!ReadLengthPrefixed(data, remaining, &normalized)) {
+        return googlesql::Value();
+      }
+      return CreatePgNumericValueFromNormalized(absl::Cord(normalized));
+    }
+
+    case kTagPgJsonb: {
+      absl::string_view normalized;
+      if (!ReadLengthPrefixed(data, remaining, &normalized)) {
+        return googlesql::Value();
+      }
+      return CreatePgJsonbValueFromNormalized(absl::Cord(normalized));
+    }
+
+    case kTagArray:
+    case kTagPgArray: {
+      if (remaining < 8) return googlesql::Value();
+      const int32_t element_code = ReadInt32LE(data);
+      const googlesql::Type* element_type =
+          tag == kTagPgArray
+              ? TypeForStoredExtendedCode(element_code)
+              : TypeForKind(static_cast<googlesql::TypeKind>(element_code));
+      if (element_type == nullptr) return googlesql::Value();
+      const googlesql::ArrayType* array_type =
+          ArrayTypeForElementType(element_type);
+      if (array_type == nullptr) return googlesql::Value();
       data += sizeof(int32_t);
       size_t bytes_left = remaining - sizeof(int32_t);
 
@@ -466,6 +643,10 @@ googlesql::Value DecodeValue(const std::string& encoded) {
       if (num_elements < 0) return googlesql::Value();
       data += sizeof(int32_t);
       bytes_left -= sizeof(int32_t);
+      // Every element takes at least its 4-byte length.
+      if (static_cast<size_t>(num_elements) > bytes_left / sizeof(int32_t)) {
+        return googlesql::Value();
+      }
 
       std::vector<googlesql::Value> elements;
       elements.reserve(num_elements);

@@ -209,12 +209,14 @@ class PersistentStorage : public Storage {
 
   // Appends a row write to batch, and the prefixes of the cells it touches
   // to gc_cell_prefixes. Reads LevelDB, so it doesn't see earlier puts in
-  // the same batch.
-  void AppendWrite(absl::Time timestamp, const TableID& table_id,
-                   const Key& key, const std::vector<ColumnID>& column_ids,
-                   const std::vector<googlesql::Value>& values,
-                   leveldb::WriteBatch* batch,
-                   std::vector<std::string>* gc_cell_prefixes) const;
+  // the same batch. Returns an error, and the batch must then be dropped,
+  // when a value has a type the value codec cannot store.
+  absl::Status AppendWrite(absl::Time timestamp, const TableID& table_id,
+                           const Key& key,
+                           const std::vector<ColumnID>& column_ids,
+                           const std::vector<googlesql::Value>& values,
+                           leveldb::WriteBatch* batch,
+                           std::vector<std::string>* gc_cell_prefixes) const;
 
   // Appends a range delete to batch, like AppendWrite.
   absl::Status AppendDelete(absl::Time timestamp, const TableID& table_id,

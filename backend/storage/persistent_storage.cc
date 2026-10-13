@@ -67,6 +67,12 @@ absl::Status LevelDBStatusToAbsl(const leveldb::Status& status) {
   return absl::InternalError(status.ToString());
 }
 
+// Encodes one of storage's own cells: a BOOL, a BYTES or the invalid value,
+// which the value codec always stores.
+std::string EncodeStorageValue(const googlesql::Value& value) {
+  return EncodeValue(value).value();
+}
+
 // Appends `value` as 4 big-endian bytes.
 void AppendBigEndian32(std::string* out, uint32_t value) {
   char buf[4];
@@ -825,7 +831,7 @@ absl::Status PersistentStorage::Read(
   return absl::OkStatus();
 }
 
-void PersistentStorage::AppendWrite(
+absl::Status PersistentStorage::AppendWrite(
     absl::Time timestamp, const TableID& table_id, const Key& key,
     const std::vector<ColumnID>& column_ids,
     const std::vector<googlesql::Value>& values, leveldb::WriteBatch* batch,
@@ -836,7 +842,8 @@ void PersistentStorage::AppendWrite(
   if (!Exists(table_id, encoded_key, timestamp)) {
     std::string exists_ldb_key =
         MakeLevelDBKey(table_id, encoded_key, kExistsColumn, timestamp);
-    std::string exists_value = EncodeValue(googlesql::values::Bool(true));
+    std::string exists_value =
+        EncodeStorageValue(googlesql::values::Bool(true));
     batch->Put(exists_ldb_key, exists_value);
   }
 
@@ -857,7 +864,8 @@ void PersistentStorage::AppendWrite(
     for (int i = 0; i < num_cols; ++i) {
       key_data.push_back(key.IsColumnDescending(i) ? 1 : 0);
       key_data.push_back(key.IsColumnNullsLast(i) ? 1 : 0);
-      std::string encoded_val = EncodeValue(key.ColumnValue(i));
+      GOOGLESQL_ASSIGN_OR_RETURN(const std::string encoded_val,
+                                 EncodeValue(key.ColumnValue(i)));
       int32_t val_len = static_cast<int32_t>(encoded_val.size());
       // Encode val_len as explicit little-endian.
       char vl_buf[4];
@@ -871,7 +879,7 @@ void PersistentStorage::AppendWrite(
     std::string key_meta_ldb_key =
         MakeLevelDBKey(table_id, encoded_key, "__key_data__", timestamp);
     std::string key_meta_value =
-        EncodeValue(googlesql::values::Bytes(key_data));
+        EncodeStorageValue(googlesql::values::Bytes(key_data));
     batch->Put(key_meta_ldb_key, key_meta_value);
   }
 
@@ -879,7 +887,8 @@ void PersistentStorage::AppendWrite(
   for (size_t i = 0; i < column_ids.size(); ++i) {
     std::string ldb_key =
         MakeLevelDBKey(table_id, encoded_key, column_ids[i], timestamp);
-    std::string encoded_value = EncodeValue(values[i]);
+    GOOGLESQL_ASSIGN_OR_RETURN(const std::string encoded_value,
+                               EncodeValue(values[i]));
     batch->Put(ldb_key, encoded_value);
   }
 
@@ -899,6 +908,7 @@ void PersistentStorage::AppendWrite(
     AppendLengthPrefixed(&cell_prefix, column_id);
     gc_cell_prefixes->push_back(std::move(cell_prefix));
   }
+  return absl::OkStatus();
 }
 
 absl::Status PersistentStorage::Write(
@@ -907,8 +917,8 @@ absl::Status PersistentStorage::Write(
     const std::vector<googlesql::Value>& values) {
   leveldb::WriteBatch batch;
   std::vector<std::string> gc_cell_prefixes;
-  AppendWrite(timestamp, table_id, key, column_ids, values, &batch,
-              &gc_cell_prefixes);
+  GOOGLESQL_RETURN_IF_ERROR(AppendWrite(timestamp, table_id, key, column_ids,
+                                        values, &batch, &gc_cell_prefixes));
   leveldb::Status status = write_queue_.Submit(std::move(batch));
   if (!status.ok()) {
     return LevelDBStatusToAbsl(status);
@@ -959,7 +969,8 @@ absl::Status PersistentStorage::AppendDelete(
     // Mark _exists as false.
     std::string exists_ldb_key =
         MakeLevelDBKey(table_id, encoded_key, kExistsColumn, timestamp);
-    std::string exists_value = EncodeValue(googlesql::values::Bool(false));
+    std::string exists_value =
+        EncodeStorageValue(googlesql::values::Bool(false));
     batch->Put(exists_ldb_key, exists_value);
 
     // Scan all columns for this row and mark them as invalid.
@@ -981,7 +992,7 @@ absl::Status PersistentStorage::AppendDelete(
         // Write an invalid value for this column at the delete timestamp.
         std::string del_ldb_key =
             MakeLevelDBKey(table_id, encoded_key, col_id, timestamp);
-        std::string invalid_value = EncodeValue(googlesql::Value());
+        std::string invalid_value = EncodeStorageValue(googlesql::Value());
         batch->Put(del_ldb_key, invalid_value);
       }
     }
@@ -1045,8 +1056,9 @@ absl::Status PersistentStorage::ApplyRowOps(
                                              KeyRange::Point(op.key), &batch,
                                              &gc_cell_prefixes));
     } else {
-      AppendWrite(timestamp, op.table_id, op.key, op.column_ids, op.values,
-                  &batch, &gc_cell_prefixes);
+      GOOGLESQL_RETURN_IF_ERROR(AppendWrite(timestamp, op.table_id, op.key,
+                                            op.column_ids, op.values, &batch,
+                                            &gc_cell_prefixes));
     }
   }
   // One LevelDB write: all of the ops reach disk, or none do.

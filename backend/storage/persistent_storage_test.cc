@@ -39,10 +39,14 @@
 #include "googlesql/base/testing/status_matchers.h"
 #include "googlesql/public/json_value.h"
 #include "googlesql/public/numeric_value.h"
+#include "googlesql/public/simple_token_list.h"
 #include "googlesql/public/types/type.h"
 #include "googlesql/public/uuid_value.h"
 #include "gtest/gtest.h"
+#include "absl/strings/cord.h"
 #include "tests/common/proto_matchers.h"
+#include "third_party/spanner_pg/datatypes/extended/pg_jsonb_type.h"
+#include "third_party/spanner_pg/datatypes/extended/pg_numeric_type.h"
 
 namespace google {
 namespace spanner {
@@ -205,7 +209,9 @@ TEST(PersistentStorageCodecTest, UuidValueAndKeyRoundTrip) {
       googlesql::types::UuidArrayType(), {first, null_uuid, second});
   for (const googlesql::Value& value :
        {first, second, null_uuid, uuid_array}) {
-    EXPECT_EQ(DecodeValue(EncodeValue(value)), value);
+    GOOGLESQL_ASSERT_OK_AND_ASSIGN(const std::string encoded,
+                                   EncodeValue(value));
+    EXPECT_EQ(DecodeValue(encoded), value);
   }
 
   Key first_key({first});
@@ -450,6 +456,107 @@ TEST(PersistentStorageCreateTest, ArrayValuesPersistAcrossCloseAndReopen) {
                 testing::ElementsAre(int_array, string_array, double_array,
                                      bool_array, numeric_array, json_array,
                                      empty_array, null_array));
+  }
+
+  std::filesystem::remove_all(base);
+}
+
+// A table with full-text search columns or PostgreSQL NUMERIC and JSONB
+// columns: the first write of such a row used to end the emulator process.
+TEST(PersistentStorageCreateTest,
+     TokenListAndPgValuesPersistAcrossCloseAndReopen) {
+  using postgres_translator::spangres::datatypes::CreatePgJsonbValueFromNormalized;
+  using postgres_translator::spangres::datatypes::CreatePgNumericValueFromNormalized;
+  using postgres_translator::spangres::datatypes::GetPgJsonbNormalizedValue;
+  using postgres_translator::spangres::datatypes::GetPgJsonbType;
+  using postgres_translator::spangres::datatypes::GetPgNumericArrayType;
+  using postgres_translator::spangres::datatypes::GetPgNumericNormalizedValue;
+  using postgres_translator::spangres::datatypes::GetPgNumericType;
+
+  std::string base = MakeTempDir("tokenlist_pg_persist");
+  std::string path = base + "/db/storage";
+  const TableID table_id = "search_table:0";
+  const ColumnID tokens_col = "tokens:0";
+  const ColumnID null_tokens_col = "null_tokens:0";
+  const ColumnID numeric_col = "pg_numeric:0";
+  const ColumnID jsonb_col = "pg_jsonb:0";
+  const ColumnID numeric_array_col = "pg_numeric_array:0";
+  const ColumnID null_numeric_col = "null_pg_numeric:0";
+  absl::Time t0 = absl::Now();
+
+  googlesql::tokens::TokenListBuilder builder;
+  builder.Add(googlesql::tokens::TextToken::Make("hello"));
+  builder.Add(googlesql::tokens::TextToken::Make("world"));
+  const googlesql::Value tokens = googlesql::Value::TokenList(builder.Build());
+  const googlesql::Value numeric =
+      CreatePgNumericValueFromNormalized(absl::Cord("12.50"));
+  const googlesql::Value jsonb =
+      CreatePgJsonbValueFromNormalized(absl::Cord(R"({"a": 1})"));
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      const googlesql::Value numeric_array,
+      googlesql::Value::MakeArray(
+          GetPgNumericArrayType(),
+          {CreatePgNumericValueFromNormalized(absl::Cord("1.5")),
+           googlesql::values::Null(GetPgNumericType())}));
+  const std::vector<ColumnID> columns = {tokens_col,        null_tokens_col,
+                                         numeric_col,       jsonb_col,
+                                         numeric_array_col, null_numeric_col};
+
+  {
+    auto storage_or = PersistentStorage::Create(path);
+    ASSERT_TRUE(storage_or.ok()) << storage_or.status();
+    GOOGLESQL_ASSERT_OK((*storage_or)
+                            ->Write(t0, table_id, Key({Int64(1)}), columns,
+                                    {tokens, googlesql::Value::NullTokenList(),
+                                     numeric, jsonb, numeric_array,
+                                     googlesql::values::Null(
+                                         GetPgNumericType())}));
+  }
+
+  {
+    auto storage_or = PersistentStorage::Create(path);
+    ASSERT_TRUE(storage_or.ok()) << storage_or.status();
+    std::vector<googlesql::Value> values;
+    GOOGLESQL_ASSERT_OK(
+        (*storage_or)->Lookup(t0, table_id, Key({Int64(1)}), columns, &values));
+    ASSERT_EQ(values.size(), 6u);
+
+    ASSERT_TRUE(values[0].is_valid());
+    ASSERT_TRUE(values[0].type()->IsTokenList());
+    ASSERT_FALSE(values[0].is_null());
+    EXPECT_EQ(values[0].tokenlist_value().GetBytes(),
+              tokens.tokenlist_value().GetBytes());
+
+    ASSERT_TRUE(values[1].is_valid());
+    EXPECT_TRUE(values[1].type()->IsTokenList());
+    EXPECT_TRUE(values[1].is_null());
+
+    // PG.NUMERIC values compare through PostgreSQL code, which needs a memory
+    // context this test does not set up, so compare the stored text.
+    ASSERT_TRUE(values[2].is_valid());
+    ASSERT_EQ(values[2].type(), GetPgNumericType());
+    GOOGLESQL_ASSERT_OK_AND_ASSIGN(const absl::Cord numeric_text,
+                                   GetPgNumericNormalizedValue(values[2]));
+    EXPECT_EQ(numeric_text, "12.50");
+
+    ASSERT_TRUE(values[3].is_valid());
+    ASSERT_EQ(values[3].type(), GetPgJsonbType());
+    GOOGLESQL_ASSERT_OK_AND_ASSIGN(const absl::Cord jsonb_text,
+                                   GetPgJsonbNormalizedValue(values[3]));
+    EXPECT_EQ(jsonb_text, R"({"a": 1})");
+
+    ASSERT_TRUE(values[4].is_valid());
+    ASSERT_EQ(values[4].type(), GetPgNumericArrayType());
+    ASSERT_EQ(values[4].num_elements(), 2);
+    GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+        const absl::Cord element_text,
+        GetPgNumericNormalizedValue(values[4].element(0)));
+    EXPECT_EQ(element_text, "1.5");
+    EXPECT_TRUE(values[4].element(1).is_null());
+
+    ASSERT_TRUE(values[5].is_valid());
+    EXPECT_EQ(values[5].type(), GetPgNumericType());
+    EXPECT_TRUE(values[5].is_null());
   }
 
   std::filesystem::remove_all(base);
@@ -913,6 +1020,58 @@ TEST_F(PersistentStorageTest, ApplyRowOps_FailedWriteLeavesNothing) {
   EXPECT_THAT(storage_->Lookup(t0, kTableId0, Key({Int64(1)}), {kColumnID},
                                &values),
               googlesql_base::testing::StatusIs(absl::StatusCode::kNotFound));
+}
+
+// INT32 stands in for a type no encoding exists for, as PROTO and ENUM
+// columns have: the write is refused, and storage keeps working.
+TEST_F(PersistentStorageTest, Write_ValueWithoutAnEncodingIsAnError) {
+  const absl::Time t0 = absl::Now();
+  EXPECT_THAT(storage_->Write(t0, kTableId0, Key({Int64(1)}), {kColumnID},
+                              {googlesql::values::Int32(7)}),
+              googlesql_base::testing::StatusIs(
+                  absl::StatusCode::kUnimplemented));
+
+  std::vector<googlesql::Value> values;
+  EXPECT_THAT(storage_->Lookup(t0, kTableId0, Key({Int64(1)}), {kColumnID},
+                               &values),
+              googlesql_base::testing::StatusIs(absl::StatusCode::kNotFound));
+  GOOGLESQL_ASSERT_OK(storage_->Write(t0, kTableId0, Key({Int64(2)}),
+                                      {kColumnID}, {String("still works")}));
+  GOOGLESQL_ASSERT_OK(
+      storage_->Lookup(t0, kTableId0, Key({Int64(2)}), {kColumnID}, &values));
+  EXPECT_THAT(values, testing::ElementsAre(String("still works")));
+}
+
+TEST_F(PersistentStorageTest,
+       ApplyRowOps_ValueWithoutAnEncodingLeavesNothing) {
+  const absl::Time t0 = absl::Now();
+  GOOGLESQL_ASSERT_OK(storage_->Write(t0, kTableId0, Key({Int64(3)}),
+                                      {kColumnID}, {String("kept")}));
+
+  const absl::Time t1 = t0 + absl::Seconds(1);
+  EXPECT_THAT(
+      storage_->ApplyRowOps(
+          t1, {StorageRowOp{.table_id = kTableId0,
+                            .key = Key({Int64(1)}),
+                            .column_ids = {kColumnID},
+                            .values = {String("a")}},
+               StorageRowOp{.table_id = kTableId0, .key = Key({Int64(3)}),
+                            .is_delete = true},
+               StorageRowOp{.table_id = kTableId1,
+                            .key = Key({Int64(2)}),
+                            .column_ids = {kColumnID},
+                            .values = {googlesql::values::Int32(7)}}}),
+      googlesql_base::testing::StatusIs(absl::StatusCode::kUnimplemented));
+
+  // Neither the write nor the delete that came before the refused value
+  // reached disk.
+  std::vector<googlesql::Value> values;
+  EXPECT_THAT(storage_->Lookup(t1, kTableId0, Key({Int64(1)}), {kColumnID},
+                               &values),
+              googlesql_base::testing::StatusIs(absl::StatusCode::kNotFound));
+  GOOGLESQL_ASSERT_OK(
+      storage_->Lookup(t1, kTableId0, Key({Int64(3)}), {kColumnID}, &values));
+  EXPECT_THAT(values, testing::ElementsAre(String("kept")));
 }
 
 TEST_F(PersistentStorageTest, ApplyRowOps_RepeatedRowAppliesInOrder) {

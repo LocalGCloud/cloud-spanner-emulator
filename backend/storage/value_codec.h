@@ -20,6 +20,7 @@
 #include <string>
 
 #include "googlesql/public/value.h"
+#include "absl/status/statusor.h"
 
 namespace google {
 namespace spanner {
@@ -29,14 +30,18 @@ namespace backend {
 // Serializes a googlesql::Value to a byte string for storage in LevelDB.
 // The encoding uses a type prefix byte followed by the value bytes.
 // An invalid (unset) value is encoded as a single 0x00 byte.
-// A NULL value is encoded as 0x01 followed by a 4-byte LE type kind,
-// so that the correct typed null can be reconstructed on decode.
-std::string EncodeValue(const googlesql::Value& value);
+// A NULL value is encoded as 0x01 followed by its type, so that the correct
+// typed null can be reconstructed on decode.
+//
+// Every type a column can have is encoded except PROTO and ENUM, whose values
+// can only be rebuilt with the database's proto bundle. A non-NULL value of a
+// type without an encoding returns UNIMPLEMENTED: the caller fails that write
+// and the emulator keeps running.
+absl::StatusOr<std::string> EncodeValue(const googlesql::Value& value);
 
-// Deserializes a googlesql::Value from a byte string.
-// The type parameter is used only as a hint to ensure correct decoding.
-// If the encoded data indicates an invalid or NULL value, those are returned
-// regardless of the type hint.
+// Deserializes a googlesql::Value from a byte string. Returns the invalid
+// value for bytes EncodeValue did not write, and for a NULL whose type the
+// codec cannot name.
 googlesql::Value DecodeValue(const std::string& encoded);
 
 }  // namespace backend
