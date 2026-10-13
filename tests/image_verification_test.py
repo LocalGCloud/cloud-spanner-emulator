@@ -7,8 +7,11 @@ Step 2: Restart with same volume, both dialects:
   - Add a TTL policy and a sequence.
   - Add a unique index, then write rows.
   - Make a backup with version_time, and call AddSplitPoints.
+  - Create an instance with no capacity, and write rows with TOKENLIST, PostgreSQL NUMERIC and JSONB columns.
   - Restart the container with the same volume.
   - Check:
+    * The no-capacity instance is still there; full-text and substring search find the rows written
+      before and after the restart; the PostgreSQL NUMERIC, JSONB and array values read back unchanged.
     * GetDatabaseDdl still shows the grants, options, definer view, TTL policy, sequences, unique index.
     * A creator_role session is still restricted (and invalid roles rejected).
     * Range reads and the unique index behave (exercising the data-loss bug).
@@ -52,6 +55,9 @@ PROJECT = "p"
 INSTANCE = "test-volume-inst"
 GSQL_DB = "gsql-vol-db"
 PG_DB = "pg-vol-db"
+NO_CAPACITY_INSTANCE = "no-capacity-inst"
+SEARCH_DB = "search-vol-db"
+PG_TYPES_DB = "pg-types-vol-db"
 DOCKER_VOL = "spanner-vol-test"
 
 RESULTS = []
@@ -92,6 +98,23 @@ def exec_dml(sess, sql):
         if c_res.status_code != 200:
             return c_res
     return r
+
+def wait_for_operation(response):
+    """Waits for the long-running operation a create or DDL call returned."""
+    if response.status_code != 200:
+        return False
+    name = response.json().get("name")
+    for _ in range(60):
+        if requests.get(f"{REST_BASE}/{name}").json().get("done"):
+            return True
+        time.sleep(0.5)
+    return False
+
+def emulator_answers():
+    try:
+        return requests.get(f"{REST_BASE}/projects/{PROJECT}/instanceConfigs", timeout=5).status_code == 200
+    except Exception:
+        return False
 
 def main():
     print("==========================================================", flush=True)
@@ -296,6 +319,67 @@ def main():
     db_admin.add_split_points(request=sp_req_pg)
     record("step2_pg_add_split_points", True, "Split point added at items(2)")
 
+    # Stored column types the row codec once had no encoding for, and an instance
+    # created with no capacity. Each of these stopped the emulator: the first
+    # write of such a row ended the process, and the instance made the next
+    # start fail for every database.
+    r = requests.post(
+        f"{REST_BASE}/projects/{PROJECT}/instances",
+        json={
+            "instanceId": NO_CAPACITY_INSTANCE,
+            "instance": {
+                "config": f"projects/{PROJECT}/instanceConfigs/emulator-config",
+                "displayName": "No capacity",
+            },
+        },
+    )
+    record("step2_create_instance_without_capacity", r.status_code == 200, f"HTTP {r.status_code}: {r.text[:120]}")
+
+    search_ddl = [
+        "CREATE TABLE Docs (DocId INT64 NOT NULL, Body STRING(MAX), "
+        "BodyTokens TOKENLIST AS (TOKENIZE_FULLTEXT(Body)) HIDDEN, "
+        "BodySubstrings TOKENLIST AS (TOKENIZE_SUBSTRING(Body)) HIDDEN) PRIMARY KEY (DocId)",
+        "CREATE SEARCH INDEX DocsBody ON Docs(BodyTokens)",
+    ]
+    r = requests.post(
+        f"{REST_BASE}/projects/{PROJECT}/instances/{INSTANCE}/databases",
+        json={"createStatement": f"CREATE DATABASE `{SEARCH_DB}`", "extraStatements": search_ddl},
+    )
+    record("step2_search_db_setup", wait_for_operation(r), f"HTTP {r.status_code}: {r.text[:120]}")
+    search_sess = requests.post(
+        f"{REST_BASE}/projects/{PROJECT}/instances/{INSTANCE}/databases/{SEARCH_DB}/sessions", json={}
+    ).json().get("name")
+    ins_r = exec_dml(search_sess, "INSERT INTO Docs (DocId, Body) VALUES (1, 'hello persistent world'), (2, 'another row')")
+    record("step2_search_insert_rows", ins_r.status_code == 200 and emulator_answers(),
+           f"HTTP {ins_r.status_code}, emulator answers afterwards: {emulator_answers()}")
+
+    r = requests.post(
+        f"{REST_BASE}/projects/{PROJECT}/instances/{INSTANCE}/databases",
+        json={"createStatement": f'CREATE DATABASE "{PG_TYPES_DB}"', "databaseDialect": "POSTGRESQL"},
+    )
+    pg_types_ready = wait_for_operation(r)
+    if pg_types_ready:
+        r = requests.patch(
+            f"{REST_BASE}/projects/{PROJECT}/instances/{INSTANCE}/databases/{PG_TYPES_DB}/ddl",
+            json={"statements": [
+                "CREATE TABLE amounts (id bigint PRIMARY KEY, amount numeric, doc jsonb, "
+                "amount_list numeric[], doc_list jsonb[])"
+            ]},
+        )
+        pg_types_ready = wait_for_operation(r)
+    record("step2_pg_types_db_setup", pg_types_ready, f"HTTP {r.status_code}: {r.text[:120]}")
+    pg_types_sess = requests.post(
+        f"{REST_BASE}/projects/{PROJECT}/instances/{INSTANCE}/databases/{PG_TYPES_DB}/sessions", json={}
+    ).json().get("name")
+    ins_r = exec_dml(
+        pg_types_sess,
+        "INSERT INTO amounts (id, amount, doc, amount_list, doc_list) VALUES "
+        "(1, 12.50, '{\"a\": 1}', ARRAY[1.5, 2.5]::numeric[], ARRAY['{\"b\": 2}'::jsonb]), "
+        "(2, NULL, NULL, NULL, NULL)",
+    )
+    record("step2_pg_types_insert_rows", ins_r.status_code == 200 and emulator_answers(),
+           f"HTTP {ins_r.status_code}, emulator answers afterwards: {emulator_answers()}")
+
     # -------------------------------------------------------------------------
     # RESTART THE CONTAINER WITH THE SAME VOLUME
     # -------------------------------------------------------------------------
@@ -308,6 +392,48 @@ def main():
     # STEP 2 (After restart): Verifying Persisted State
     # -------------------------------------------------------------------------
     print("\n--- Step 2 (After restart): Verifying persisted state ---", flush=True)
+
+    # 0. The no-capacity instance and the rows of the newly stored types
+    r = requests.get(f"{REST_BASE}/projects/{PROJECT}/instances/{NO_CAPACITY_INSTANCE}")
+    record("step2_instance_without_capacity_after_restart", r.status_code == 200, f"HTTP {r.status_code}: {r.text[:120]}")
+
+    search_sess = requests.post(
+        f"{REST_BASE}/projects/{PROJECT}/instances/{INSTANCE}/databases/{SEARCH_DB}/sessions", json={}
+    ).json().get("name")
+    search_rows = requests.post(
+        f"{REST_BASE}/{search_sess}:executeSql",
+        json={"sql": "SELECT DocId FROM Docs WHERE SEARCH(BodyTokens, 'persistent') ORDER BY DocId"},
+    ).json().get("rows", [])
+    record("step2_fulltext_search_after_restart", search_rows == [["1"]], f"rows returned: {search_rows}")
+    substring_rows = requests.post(
+        f"{REST_BASE}/{search_sess}:executeSql",
+        json={"sql": "SELECT DocId FROM Docs WHERE SEARCH_SUBSTRING(BodySubstrings, 'nother') ORDER BY DocId"},
+    ).json().get("rows", [])
+    record("step2_substring_search_after_restart", substring_rows == [["2"]], f"rows returned: {substring_rows}")
+    ins_r = exec_dml(search_sess, "INSERT INTO Docs (DocId, Body) VALUES (3, 'persistent again')")
+    search_rows = requests.post(
+        f"{REST_BASE}/{search_sess}:executeSql",
+        json={"sql": "SELECT DocId FROM Docs WHERE SEARCH(BodyTokens, 'persistent') ORDER BY DocId"},
+    ).json().get("rows", [])
+    record("step2_fulltext_insert_after_restart", ins_r.status_code == 200 and search_rows == [["1"], ["3"]],
+           f"HTTP {ins_r.status_code}, rows returned: {search_rows}")
+
+    pg_types_sess = requests.post(
+        f"{REST_BASE}/projects/{PROJECT}/instances/{INSTANCE}/databases/{PG_TYPES_DB}/sessions", json={}
+    ).json().get("name")
+    pg_types_rows = requests.post(
+        f"{REST_BASE}/{pg_types_sess}:executeSql",
+        json={"sql": "SELECT id, amount, doc, amount_list, doc_list FROM amounts ORDER BY id"},
+    ).json().get("rows", [])
+    pg_types_ok = (
+        len(pg_types_rows) == 2
+        and pg_types_rows[0][1] == "12.50"
+        and json.loads(pg_types_rows[0][2]) == {"a": 1}
+        and pg_types_rows[0][3] == ["1.5", "2.5"]
+        and [json.loads(doc) for doc in pg_types_rows[0][4]] == [{"b": 2}]
+        and pg_types_rows[1][1:] == [None, None, None, None]
+    )
+    record("step2_pg_numeric_jsonb_after_restart", pg_types_ok, f"rows returned: {pg_types_rows}")
 
     # 1. GoogleSQL DDL check
     gsql_ddl_res = requests.get(f"{REST_BASE}/projects/{PROJECT}/instances/{INSTANCE}/databases/{GSQL_DB}/ddl").json()

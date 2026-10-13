@@ -4,6 +4,42 @@ Changes in this fork (`jay-spanner-extended`), newest first. Upstream emulator
 releases are merged separately; the last one merged is the 2026-08-03 import.
 Upstream's 2026-09-03 and 2026-09-14 imports aren't merged yet.
 
+## [2026-10-12] Persistent storage no longer stops the emulator
+
+Two defects found in a LocalCloud run (a CDAP metadata store on Spanner) and a
+third found while reproducing them. Each one took the emulator down for every
+project on the data directory. Evidence: `//backend/storage:value_codec_test`,
+`//backend/storage:persistent_storage_test` and
+`//frontend/persistence:metadata_store_test`; the new restart cases in
+`tests/image_verification_test.py` have not run yet, because no image was
+built for this change.
+
+### Fixed
+- With `--data_dir`, the first write of a row with a `TOKENLIST` column
+  (full-text search tables), a PostgreSQL `numeric` column or a PostgreSQL
+  `jsonb` column ended the emulator process with
+  `Unsupported type in value codec`. The row codec now stores these three
+  types, their NULLs, and arrays of the two PostgreSQL types.
+- The row codec no longer ends the process for a type it can't store. A write
+  of a non-NULL `PROTO` or `ENUM` value, the two column types still without an
+  encoding, fails with `UNIMPLEMENTED` and stores nothing of that commit.
+- An instance created with neither `node_count` nor `processing_units` was
+  saved with both at zero, and the next start rejected the saved file with
+  `DATA_LOSS: Invalid persisted capacity`, so the emulator could not start
+  again on that data directory. The loader now accepts that state, including
+  in directories older builds left behind.
+
+### Added
+- `CreatePgNumericValueFromNormalized` in
+  `third_party/spanner_pg/datatypes/extended/pg_numeric_type.h`, the
+  counterpart of the existing `CreatePgJsonbValueFromNormalized`: it builds a
+  PG.NUMERIC value from its stored text without calling PostgreSQL code, so
+  row storage can read values back on threads that have no PG memory context.
+- Restart cases in `tests/image_verification_test.py` for a no-capacity
+  instance, stored `TOKENLIST` columns with full-text and substring search,
+  and PostgreSQL `numeric`, `jsonb` and array columns. The earlier search
+  check tokenized a literal and never stored a `TOKENLIST`.
+
 ## [2026-09-28] Docker Packaging & Image Test Qualification
 
 Full qualification of the packaged Docker image `localcloud-spanner-emulator:local`
