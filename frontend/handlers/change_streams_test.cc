@@ -1198,6 +1198,56 @@ TEST_P(ChangeStreamQueryAPITest, CreateChangeStreamIfNotExists) {
             "INSERT");
 }
 
+TEST_P(ChangeStreamQueryAPITest,
+       SingleTableChangeStreamReturnDataRecordOnUpdate) {
+  absl::SetFlag(&FLAGS_change_stream_churning_interval, absl::Hours(1));
+  absl::SetFlag(&FLAGS_change_stream_churn_thread_sleep_interval,
+                absl::Hours(1));
+
+  absl::Time after_create = Clock().Now();
+
+  // Insert a row into test_table
+  GOOGLESQL_ASSERT_OK(InsertOneRow("test_table"));
+
+  // Update the row
+  spanner_api::CommitRequest commit_request = PARSE_TEXT_PROTO(
+      R"pb(
+        single_use_transaction { read_write {} }
+        mutations {
+          update {
+            table: "test_table"
+            columns: "int64_col"
+            columns: "string_col"
+            values {
+              values { string_value: "2" }
+              values { string_value: "row_2_updated" }
+            }
+          }
+        }
+      )pb");
+  *commit_request.mutable_session() = test_session_uri_;
+  spanner_api::CommitResponse commit_response;
+  GOOGLESQL_ASSERT_OK(Commit(commit_request, &commit_response));
+
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(auto active_token,
+                       GetActiveTokenFromInitialQuery(after_create));
+
+  // Query change stream
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(test::ChangeStreamRecords change_records,
+                       ExecuteChangeStreamQuery(ConstructChangeStreamQuery(
+                           after_create, Clock().Now(), active_token)));
+
+  ASSERT_EQ(change_records.data_change_records.size(), 2);
+  EXPECT_EQ(change_records.data_change_records[0].table_name.string_value(),
+            "test_table");
+  EXPECT_EQ(change_records.data_change_records[0].mod_type.string_value(),
+            "INSERT");
+  EXPECT_EQ(change_records.data_change_records[1].table_name.string_value(),
+            "test_table");
+  EXPECT_EQ(change_records.data_change_records[1].mod_type.string_value(),
+            "UPDATE");
+}
+
 class MutableKeyRangeChangeStreamQueryAPITest
     : public ChangeStreamQueryAPITest {
  public:
@@ -2015,6 +2065,77 @@ TEST_P(MutableKeyRangeChangeStreamQueryAPITest, ChurnedMoveEmitsMoveEvents) {
                 .move_in_events(0)
                 .source_partition_token(),
             moved_token);
+}
+
+TEST_P(MutableKeyRangeChangeStreamQueryAPITest,
+       ExecutePartitionQueryOnChildTokenWithEarlierStartTimestamp) {
+  absl::SetFlag(&FLAGS_cloud_spanner_emulator_disable_cs_retention_check, true);
+  absl::SetFlag(&FLAGS_cloud_spanner_emulator_test_with_fake_partition_table,
+                true);
+
+  absl::Time start_time = now_;
+  absl::Time end_time = start_time + absl::Microseconds(10);
+  std::string start_str = test::EncodeTimestampString(start_time);
+  std::string end_str = test::EncodeTimestampString(end_time);
+
+  spanner_api::CommitRequest commit_request = PARSE_TEXT_PROTO(absl::Substitute(
+      R"pb(
+        single_use_transaction { read_write {} }
+        mutations {
+          insert {
+            table: "partition_table"
+            columns: "partition_token"
+            columns: "start_time"
+            columns: "end_time"
+            columns: "parents"
+            columns: "children"
+            values {
+              values { string_value: "parent_token" }
+              values { string_value: "$0" }
+              values { string_value: "$1" }
+              values { list_value {} }
+              values {
+                list_value {
+                  values { string_value: "child_token_early_start" }
+                }
+              }
+            }
+          }
+        }
+        mutations {
+          insert {
+            table: "partition_table"
+            columns: "partition_token"
+            columns: "start_time"
+            columns: "end_time"
+            columns: "parents"
+            columns: "children"
+            values {
+              values { string_value: "child_token_early_start" }
+              values { string_value: "$1" }
+              values { null_value: NULL_VALUE }
+              values {
+                list_value { values { string_value: "parent_token" } }
+              }
+              values { list_value {} }
+            }
+          }
+        }
+      )pb",
+      start_str, end_str));
+  *commit_request.mutable_session() = test_session_uri_;
+  spanner_api::CommitResponse commit_response;
+  GOOGLESQL_ASSERT_OK(Commit(commit_request, &commit_response));
+
+  // Query child partition with start_timestamp earlier than child partition's start_time ($1).
+  // Per Spanner spec, this must succeed and start from the child partition's start_time.
+  std::string sql = ConstructChangeStreamQuery(
+      start_time, end_time + absl::Microseconds(10),
+      "child_token_early_start");
+
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(test::ChangeStreamRecords change_records,
+                       ExecuteChangeStreamQuery(sql));
+  EXPECT_EQ(change_records.partition_end_records.size(), 0);
 }
 
 }  // namespace

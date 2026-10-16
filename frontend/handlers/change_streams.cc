@@ -365,7 +365,8 @@ absl::Status ChangeStreamsHandler::ExecuteInitialQuery(
   });
 }
 
-absl::StatusOr<absl::Time> ChangeStreamsHandler::TryGetPartitionTokenEndTime(
+absl::StatusOr<std::pair<absl::Time, absl::Time>>
+ChangeStreamsHandler::TryGetPartitionTokenLifetime(
     std::shared_ptr<Session> session, absl::Time read_ts) const {
   absl::Time start, end;
   spanner_api::TransactionOptions txn_options;
@@ -400,10 +401,11 @@ absl::StatusOr<absl::Time> ChangeStreamsHandler::TryGetPartitionTokenEndTime(
         end = cursor->ColumnValue(1).is_null()
                   ? absl::InfiniteFuture()
                   : cursor->ColumnValue(1).ToTime();
-        // Return error if user provided tvf start time is not within the
-        // lifetime of the user provided partition token.
-        if (metadata().start_timestamp < start ||
-            metadata().start_timestamp > end) {
+        // Return error if user provided tvf start time is after the end time of
+        // the user provided partition token. If start_timestamp is earlier than
+        // the partition's start_time, per Cloud Spanner documentation, the read
+        // starts from the partition's start_time instead of erroring out.
+        if (metadata().start_timestamp > end) {
           return error::
               InvalidChangeStreamTvfArgumentStartTimestampForPartition(
                   absl::FormatTime(start), absl::FormatTime(end),
@@ -411,7 +413,7 @@ absl::StatusOr<absl::Time> ChangeStreamsHandler::TryGetPartitionTokenEndTime(
         }
         return absl::OkStatus();
       }));
-  return end;
+  return std::make_pair(start, end);
 }
 
 backend::Query ChangeStreamsHandler::ConstructDataTablePartitionQuery(
@@ -484,6 +486,7 @@ absl::Status ChangeStreamsHandler::ExecutePartitionQuery(
   // Metadata is only expected for the first response to users in a single
   // query's lifetime.
   bool expect_metadata = true;
+  bool is_first_scan = true;
   while (current_start <= tvf_end && current_start < partition_token_end_time) {
     // For historical queries where tvf end is in the past, set the read
     // transaction snapshot time to now to prevent >1h stale read, which is now
@@ -501,8 +504,19 @@ absl::Status ChangeStreamsHandler::ExecutePartitionQuery(
     // end time.
     if (partition_token_end_time == absl::InfiniteFuture()) {
       GOOGLESQL_ASSIGN_OR_RETURN(
-          partition_token_end_time,
-          TryGetPartitionTokenEndTime(session, current_txn_snapshot_time));
+          auto lifetime,
+          TryGetPartitionTokenLifetime(session, current_txn_snapshot_time));
+      absl::Time partition_token_start_time = lifetime.first;
+      partition_token_end_time = lifetime.second;
+      if (current_start < partition_token_start_time) {
+        current_start = partition_token_start_time;
+        current_end = std::min(
+            std::max(now,
+                     current_start +
+                         absl::GetFlag(
+                             FLAGS_change_streams_partition_query_chop_interval)),
+            tvf_end);
+      }
     }
     GOOGLESQL_RETURN_IF_ERROR(ValidateTokenInRetentionWindow(
         metadata().start_timestamp, current_start, partition_token_end_time,
@@ -521,7 +535,8 @@ absl::Status ChangeStreamsHandler::ExecutePartitionQuery(
         txn->GuardedCall(Transaction::OpType::kSql, [&]() -> absl::Status {
           // The partition's start records precede its other records, so they
           // are returned from the first scan only.
-          if (mutable_key_range && current_start == start) {
+          if (mutable_key_range && is_first_scan) {
+            is_first_scan = false;
             backend::Query head_query_partition_table =
                 ConstructQueryStartPartitionTablePartitionQuery();
             GOOGLESQL_ASSIGN_OR_RETURN(auto head_partition_records_results,

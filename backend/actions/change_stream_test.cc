@@ -692,6 +692,47 @@ TEST_F(ChangeStreamTest, AddWriteOpForDiffNonKeyColsForSameChangeStream) {
   EXPECT_EQ(write_ops.size(), 3);
 }
 
+TEST_F(ChangeStreamTest, UpdateOpExcludingPrimaryKeyColumnsInWriteOp) {
+  set_up_partition_token_for_change_stream_partition_table(change_stream_,
+                                                           store());
+  GOOGLESQL_ASSERT_OK(store()->Insert(table_, Key({Int64(1)}),
+                            {table_->FindColumn("int64_col"),
+                             table_->FindColumn("another_string_col")},
+                            {Int64(1), String("old_val")}));
+
+  absl::flat_hash_map<const ChangeStream*, std::vector<DataChangeRecord>>
+      data_change_records_in_transaction_by_change_stream;
+  absl::flat_hash_map<const ChangeStream*, ModGroup>
+      last_mod_group_by_change_stream;
+
+  std::vector<const Column*> non_key_cols = {
+      table_->FindColumn("another_string_col")};
+  ASSERT_THAT(
+      LogTableMod(Update(table_, Key({Int64(1)}), non_key_cols,
+                         {String("new_val")}),
+                  change_stream_, googlesql::Value::String("11111"),
+                  &data_change_records_in_transaction_by_change_stream, 1,
+                  &last_mod_group_by_change_stream, store()),
+      ::googlesql_base::testing::IsOk());
+
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::vector<WriteOp> write_ops,
+      BuildMutation(&data_change_records_in_transaction_by_change_stream, 1,
+                    &last_mod_group_by_change_stream));
+  ASSERT_EQ(write_ops.size(), 1);
+  WriteOp op = write_ops[0];
+  InsertOp* insert_op = std::get_if<InsertOp>(&op);
+  ASSERT_NE(insert_op, nullptr);
+
+  const auto& col_names_val = insert_op->values[6];
+  const auto& is_pk_val = insert_op->values[8];
+  ASSERT_EQ(col_names_val.num_elements(), 2);
+  EXPECT_EQ(col_names_val.element(0).string_value(), "int64_col");
+  EXPECT_TRUE(is_pk_val.element(0).bool_value());
+  EXPECT_EQ(col_names_val.element(1).string_value(), "another_string_col");
+  EXPECT_FALSE(is_pk_val.element(1).bool_value());
+}
+
 TEST_F(ChangeStreamTest, AddWriteOpForDifferentChangeStreams) {
   // Populate ChangeStream_All_partition_table with the initial partition
   // token

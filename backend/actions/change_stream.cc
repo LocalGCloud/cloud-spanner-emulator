@@ -146,7 +146,8 @@ bool CheckIfNonKeyColumnsRemainSame(std::vector<const Column*> op_columns,
                                     const ChangeStream* change_stream) {
   std::vector<const Column*> op_non_key_columns_tracked_by_change_stream;
   for (const Column* column : op_columns) {
-    if (column->FindChangeStream(change_stream->Name())) {
+    if (!IsPrimaryKey(table, column) &&
+        column->FindChangeStream(change_stream->Name())) {
       op_non_key_columns_tracked_by_change_stream.push_back(column);
     }
   }
@@ -211,12 +212,21 @@ std::vector<const Column*> GetColumnsForDataChangeRecord(
     std::vector<const Column*> modified_tracked_columns,
     const ChangeStream* change_stream) {
   std::vector<const Column*> columns_for_data_change_record;
-  // For updates in OLD_AND_NEW_VALUES or NEW_VALUES, we only need the modified
-  // tracking columns since tracked un-modified columns will not be recorded.
+  // For updates in OLD_AND_NEW_VALUES or NEW_VALUES, we only need the primary
+  // key columns and modified tracked columns. Primary key columns must be
+  // included so that ParseModsJson can match keys in column_metadata.
   if (mod_type == kUpdate &&
       (value_capture_type == kChangeStreamValueCaptureTypeDefault ||
        value_capture_type == kChangeStreamValueCaptureTypeNewValues)) {
-    return modified_tracked_columns;
+    for (const KeyColumn* pk : tracked_table->primary_key()) {
+      columns_for_data_change_record.push_back(pk->column());
+    }
+    for (const Column* col : modified_tracked_columns) {
+      if (!IsPrimaryKey(tracked_table, col)) {
+        columns_for_data_change_record.push_back(col);
+      }
+    }
+    return columns_for_data_change_record;
   } else {
     // For (1)INSERT for all value capture types (2) DELETE for all value
     // capture types or (3) UPDATE for NEW_ROW and NEW_ROW_AND_OLD_VALUES,
@@ -270,11 +280,8 @@ absl::StatusOr<std::vector<googlesql::Value>> GetNewValuesForDataChangeRecord(
     const Key& key, ReadOnlyStore* store,
     std::vector<const Column*> tracked_columns) {
   std::vector<googlesql::Value> new_values_for_tracked_cols;
-  if (mod_type == kDelete ||
-      (mod_type == kUpdate &&
-       (value_capture_type == kChangeStreamValueCaptureTypeDefault ||
-        value_capture_type == kChangeStreamValueCaptureTypeNewValues))) {
-    return modified_tracked_values;
+  if (mod_type == kDelete) {
+    return new_values_for_tracked_cols;
   }
   // Store modified tracked columns and values into a map
   absl::flat_hash_map<std::string, googlesql::Value> populated_col_to_value;
@@ -282,6 +289,18 @@ absl::StatusOr<std::vector<googlesql::Value>> GetNewValuesForDataChangeRecord(
   for (int i = 0; i < modified_tracked_columns_names.size(); i++) {
     populated_col_to_value[modified_tracked_columns_names[i]] =
         modified_tracked_values[i];
+  }
+
+  if (mod_type == kUpdate &&
+      (value_capture_type == kChangeStreamValueCaptureTypeDefault ||
+       value_capture_type == kChangeStreamValueCaptureTypeNewValues)) {
+    for (const Column* col : tracked_columns) {
+      new_values_for_tracked_cols.push_back(
+          populated_col_to_value.contains(col->Name())
+              ? populated_col_to_value[col->Name()]
+              : googlesql::Value::NullString());
+    }
+    return new_values_for_tracked_cols;
   }
 
   if (mod_type == kInsert) {
@@ -315,10 +334,13 @@ absl::StatusOr<std::vector<googlesql::Value>> GetNewValuesForDataChangeRecord(
   }
   // Merge the populated values and old values together in order
   for (const Column* col : tracked_columns) {
-    new_values_for_tracked_cols.push_back(
-        populated_col_to_value.contains(col->Name())
-            ? populated_col_to_value[col->Name()]
-            : unpopulated_col_to_value[col->Name()]);
+    if (IsPrimaryKey(tracked_table, col)) {
+      new_values_for_tracked_cols.push_back(googlesql::Value::NullString());
+    } else if (populated_col_to_value.contains(col->Name())) {
+      new_values_for_tracked_cols.push_back(populated_col_to_value[col->Name()]);
+    } else {
+      new_values_for_tracked_cols.push_back(unpopulated_col_to_value[col->Name()]);
+    }
   }
 
   return new_values_for_tracked_cols;

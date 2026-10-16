@@ -116,8 +116,9 @@ class ChangeStreamsHandler {
   absl::Status ExecuteInitialQuery(std::shared_ptr<Session> session,
                                    ChangeRecordSender& sender);
 
-  absl::StatusOr<absl::Time> TryGetPartitionTokenEndTime(
-      std::shared_ptr<Session> session, absl::Time read_ts) const;
+  absl::StatusOr<std::pair<absl::Time, absl::Time>>
+  TryGetPartitionTokenLifetime(std::shared_ptr<Session> session,
+                               absl::Time read_ts) const;
 
   // Execute change stream partition query when partition token is non null,
   // returning the records from `start` on.
