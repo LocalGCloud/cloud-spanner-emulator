@@ -115,6 +115,18 @@ emulator feature behavior. There is no configured watch-mode command.
   `check` command above, and the Python unit tests. A test path in the
   inventory is evidence to review, not proof that every variant is covered.
 
+The [individual-feature comparison](emulator-comparison.md#individual-feature-scorecard)
+has its own structured checklist and generated section. Its checks require every
+canonical inventory record, registered RPC and public GoogleSQL allowlist name to
+be represented, reject duplicate row names, and verify the generated totals:
+
+```bash
+python3 -m unittest tools.emulator_comparison_test
+python3 -m tools.emulator_comparison check
+```
+
+These are documentation consistency checks; they do not execute the feature rows.
+
 ## Qualification evidence
 
 The 2026-09-28 developer-usability closure

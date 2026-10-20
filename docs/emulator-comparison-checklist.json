@@ -1,0 +1,1732 @@
+{
+  "reviewed": "2026-10-20",
+  "upstream_revision": "a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28",
+  "fork_revision": "aa2520bfd2ae5bced1657505c288f9a985831a5a",
+  "groups": [
+    {
+      "feature_ids": ["data.sessions.create"],
+      "upstream_source": "frontend/handlers/sessions.cc",
+      "checks": [
+        ["SpannerService.CreateSession", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["data.sessions.get"],
+      "upstream_source": "frontend/handlers/sessions.cc",
+      "checks": [
+        ["SpannerService.GetSession", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["data.sessions.list"],
+      "upstream_source": "frontend/handlers/sessions.cc",
+      "checks": [
+        ["SpannerService.ListSessions", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["ListSessions label filtering", "no", "yes", "Applies AIP-160 label filters."]
+      ]
+    },
+    {
+      "feature_ids": ["data.sessions.delete"],
+      "upstream_source": "frontend/handlers/sessions.cc",
+      "checks": [
+        ["SpannerService.DeleteSession", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["data.sessions.batch_create"],
+      "upstream_source": "frontend/handlers/sessions.cc",
+      "checks": [
+        ["SpannerService.BatchCreateSessions", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["data.read.read"],
+      "upstream_source": "frontend/handlers/reads.cc",
+      "checks": [
+        ["SpannerService.Read", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["data.read.streaming_read"],
+      "upstream_source": "frontend/handlers/reads.cc",
+      "checks": [
+        ["SpannerService.StreamingRead", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["Streaming read resume after a row boundary", "no", "yes", "Same transaction or read timestamp; rejects mismatched tokens."]
+      ]
+    },
+    {
+      "feature_ids": ["data.sql.execute"],
+      "upstream_source": "frontend/handlers/queries.cc",
+      "checks": [
+        ["SpannerService.ExecuteSql", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["data.sql.execute_streaming"],
+      "upstream_source": "frontend/handlers/queries.cc",
+      "checks": [
+        ["SpannerService.ExecuteStreamingSql", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["Streaming query resume after a row boundary", "no", "yes", "Request/transaction-bound token; replays and verifies preceding rows."],
+        ["Streaming query chunking of oversized rows", "yes", "yes", "PartialResultSet chunked_value; local response-size limits apply."]
+      ]
+    },
+    {
+      "feature_ids": ["writes.batch_dml"],
+      "upstream_source": "frontend/handlers/queries.cc",
+      "checks": [
+        ["SpannerService.ExecuteBatchDml", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["Batch DML sequence-number handling", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["writes.batch_write"],
+      "upstream_source": "frontend/handlers/batch.cc",
+      "checks": [
+        ["SpannerService.BatchWrite", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["data.cache_updates"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["SpannerService.FetchCacheUpdate", "no", "noop", "Validates database; no distributed-cache updates are emitted."]
+      ]
+    },
+    {
+      "feature_ids": ["data.read.partition_read"],
+      "upstream_source": "frontend/handlers/partitions.cc",
+      "checks": [
+        ["SpannerService.PartitionRead", "partial", "partial", "Returns local tokens, one empty and one full partition; no real parallel partitioning."]
+      ]
+    },
+    {
+      "feature_ids": ["data.sql.partition_query"],
+      "upstream_source": "frontend/handlers/partitions.cc",
+      "checks": [
+        ["SpannerService.PartitionQuery", "partial", "partial", "Returns local tokens, one empty and one full partition; no real parallel partitioning."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.lifecycle"],
+      "upstream_source": "frontend/handlers/transactions.cc",
+      "checks": [
+        ["SpannerService.BeginTransaction", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["SpannerService.Commit", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["SpannerService.Rollback", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["CommitStats mutation_count", "no", "yes", "Local documented mutation counting; index/constraint differences remain possible."],
+        ["max_commit_delay delay effect", "noop", "noop", "Fork validates 0–500 ms but does not delay commits."]
+      ]
+    },
+    {
+      "feature_ids": ["database.list"],
+      "upstream_source": "frontend/handlers/databases.cc",
+      "checks": [
+        ["DatabaseAdminService.ListDatabases", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["database.create"],
+      "upstream_source": "frontend/handlers/databases.cc",
+      "checks": [
+        ["DatabaseAdminService.CreateDatabase", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["database.get"],
+      "upstream_source": "frontend/handlers/databases.cc",
+      "checks": [
+        ["DatabaseAdminService.GetDatabase", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["database.update"],
+      "upstream_source": "frontend/handlers/databases.cc",
+      "checks": [
+        ["DatabaseAdminService.UpdateDatabase", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["Enforced database drop protection", "noop", "yes", "Prevents DropDatabase and cascading instance deletion."]
+      ]
+    },
+    {
+      "feature_ids": ["database.drop"],
+      "upstream_source": "frontend/handlers/databases.cc",
+      "checks": [
+        ["DatabaseAdminService.DropDatabase", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["backups.create"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["DatabaseAdminService.CreateBackup", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["Historical backup version_time", "no", "yes", "Snapshot captures schema/rows at a retained historical timestamp."]
+      ]
+    },
+    {
+      "feature_ids": ["backups.metadata"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["DatabaseAdminService.CopyBackup", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["DatabaseAdminService.GetBackup", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["DatabaseAdminService.ListBackups", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["DatabaseAdminService.UpdateBackup", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["DatabaseAdminService.DeleteBackup", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."]
+      ]
+    },
+    {
+      "feature_ids": ["backups.restore"],
+      "upstream_source": "frontend/collections/database_manager.cc",
+      "checks": [
+        ["DatabaseAdminService.RestoreDatabase", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["operations.list"],
+      "upstream_source": "frontend/handlers/operations.cc",
+      "checks": [
+        ["DatabaseAdminService.ListBackupOperations", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["DatabaseAdminService.ListDatabaseOperations", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["InstanceAdminService.ListInstanceConfigOperations", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["OperationsService.ListOperations", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["ListOperations filter expressions", "noop", "yes", "AIP-160 filters; pagination tokens are bound to filters."]
+      ]
+    },
+    {
+      "feature_ids": ["backups.schedules"],
+      "upstream_source": "binaries/emulator_main.cc",
+      "checks": [
+        ["DatabaseAdminService.CreateBackupSchedule", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["DatabaseAdminService.GetBackupSchedule", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["DatabaseAdminService.ListBackupSchedules", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["DatabaseAdminService.UpdateBackupSchedule", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["DatabaseAdminService.DeleteBackupSchedule", "no", "yes", "Local backup metadata or snapshots; snapshot/restore needs --data_dir. No CMEK; snapshots are full copies."],
+        ["Scheduled full snapshot execution", "no", "yes", "Supported UTC cron schedules; persistent worker cursor."],
+        ["Incremental backup chain metadata", "no", "yes", "Maintains chain fields."],
+        ["Physically incremental backup storage", "no", "no", "Every backup remains a full copy."]
+      ]
+    },
+    {
+      "feature_ids": ["database.update_ddl"],
+      "upstream_source": "frontend/handlers/databases.cc",
+      "checks": [
+        ["DatabaseAdminService.UpdateDatabaseDdl", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["DatabaseAdminService.GetDatabaseDdl", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["database.split_points"],
+      "upstream_source": "backend/database/database.cc",
+      "checks": [
+        ["DatabaseAdminService.AddSplitPoints", "no", "noop", "Stores and reports split metadata; does not physically pre-split storage."]
+      ]
+    },
+    {
+      "feature_ids": ["database.internal_graph_operation"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["DatabaseAdminService.InternalUpdateGraphOperation", "no", "yes", "Updates local operation progress/status; no physical graph backfill."]
+      ]
+    },
+    {
+      "feature_ids": ["security.database_roles"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["DatabaseAdminService.ListDatabaseRoles", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["CREATE ROLE", "noop", "yes", "Role metadata and restricted sessions; no IAM check to select a role."],
+        ["DROP ROLE", "noop", "yes", "Role metadata and restricted sessions; no IAM check to select a role."],
+        ["creator_role session validation", "noop", "yes", "Role metadata and restricted sessions; no IAM check to select a role."]
+      ]
+    },
+    {
+      "feature_ids": ["security.iam_policies"],
+      "upstream_source": "frontend/handlers/policies.cc",
+      "checks": [
+        ["DatabaseAdminService.SetIamPolicy", "no", "yes", "Stores/returns policies; no authenticated IAM enforcement."],
+        ["DatabaseAdminService.GetIamPolicy", "no", "yes", "Stores/returns policies; no authenticated IAM enforcement."],
+        ["DatabaseAdminService.TestIamPermissions", "no", "noop", "Returns requested permissions; it does not evaluate IAM access."],
+        ["InstanceAdminService.SetIamPolicy", "no", "yes", "Stores/returns policies; no authenticated IAM enforcement."],
+        ["InstanceAdminService.GetIamPolicy", "no", "yes", "Stores/returns policies; no authenticated IAM enforcement."],
+        ["InstanceAdminService.TestIamPermissions", "no", "noop", "Returns requested permissions; it does not evaluate IAM access."]
+      ]
+    },
+    {
+      "feature_ids": ["instance.configs"],
+      "upstream_source": "frontend/handlers/instances.cc",
+      "checks": [
+        ["InstanceAdminService.ListInstanceConfigs", "yes", "yes", "Upstream exposes built-in config; fork also manages custom config metadata."],
+        ["InstanceAdminService.GetInstanceConfig", "yes", "yes", "Upstream exposes built-in config; fork also manages custom config metadata."],
+        ["InstanceAdminService.CreateInstanceConfig", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["InstanceAdminService.UpdateInstanceConfig", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["InstanceAdminService.DeleteInstanceConfig", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["Custom instance-config metadata", "no", "yes", "Replicas and regions are metadata only."],
+        ["Custom instance-config etag guards", "no", "yes", "Updates/deletes validate supplied etags."]
+      ]
+    },
+    {
+      "feature_ids": ["instance.list"],
+      "upstream_source": "frontend/handlers/instances.cc",
+      "checks": [
+        ["InstanceAdminService.ListInstances", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["ListInstances field/label filtering", "no", "yes", "Applies AIP-160 name, display_name and label filters."]
+      ]
+    },
+    {
+      "feature_ids": ["instance.get"],
+      "upstream_source": "frontend/handlers/instances.cc",
+      "checks": [
+        ["InstanceAdminService.GetInstance", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["instance.create"],
+      "upstream_source": "frontend/handlers/instances.cc",
+      "checks": [
+        ["InstanceAdminService.CreateInstance", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["instance.update"],
+      "upstream_source": "frontend/handlers/instances.cc",
+      "checks": [
+        ["InstanceAdminService.UpdateInstance", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["instance.delete"],
+      "upstream_source": "frontend/handlers/instances.cc",
+      "checks": [
+        ["InstanceAdminService.DeleteInstance", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["instance.move"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["InstanceAdminService.MoveInstance", "no", "noop", "Updates instance-config metadata; no physical data movement."]
+      ]
+    },
+    {
+      "feature_ids": ["ops.instance_partitions"],
+      "upstream_source": "frontend/handlers/instance_partitions.cc",
+      "checks": [
+        ["InstanceAdminService.ListInstancePartitions", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["InstanceAdminService.GetInstancePartition", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["InstanceAdminService.CreateInstancePartition", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["InstanceAdminService.UpdateInstancePartition", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["InstanceAdminService.DeleteInstancePartition", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["InstanceAdminService.ListInstancePartitionOperations", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["operations.get"],
+      "upstream_source": "frontend/handlers/operations.cc",
+      "checks": [
+        ["OperationsService.GetOperation", "yes", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["operations.lifecycle"],
+      "upstream_source": "frontend/handlers/operations.cc",
+      "checks": [
+        ["OperationsService.DeleteOperation", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."],
+        ["OperationsService.WaitOperation", "no", "yes", "Local RPC behavior; detailed validation and limits are in the inventory."]
+      ]
+    },
+    {
+      "feature_ids": ["operations.cancel"],
+      "upstream_source": "frontend/handlers/operations.cc",
+      "checks": [
+        ["OperationsService.CancelOperation", "no", "noop", "Validates an already completed operation; no running work is canceled."]
+      ]
+    },
+    {
+      "feature_ids": ["data.batch.create_transaction"],
+      "upstream_source": "frontend/handlers/queries.cc",
+      "checks": [
+        ["Single-use transaction selector", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Existing transaction-ID selector", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Inline begin selector", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.tables"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE TABLE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["CREATE TABLE IF NOT EXISTS", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Composite primary keys", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["NOT NULL columns", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Hidden columns", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.tables_without_primary_keys"],
+      "upstream_source": "backend/schema/catalog/table.cc",
+      "checks": [
+        ["Tables without an explicit primary key", "yes", "yes", "Hidden system-assigned _rowid; inherited from upstream v1.5.57."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.alter_table"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["ALTER TABLE ADD COLUMN", "yes", "yes", "Validated schema changes; multi-table RENAME TABLE is GoogleSQL-only."],
+        ["ALTER TABLE DROP COLUMN", "yes", "yes", "Validated schema changes; multi-table RENAME TABLE is GoogleSQL-only."],
+        ["ALTER TABLE ALTER COLUMN", "yes", "yes", "Validated schema changes; multi-table RENAME TABLE is GoogleSQL-only."],
+        ["ALTER TABLE ADD CONSTRAINT", "yes", "yes", "Validated schema changes; multi-table RENAME TABLE is GoogleSQL-only."],
+        ["ALTER TABLE DROP CONSTRAINT", "yes", "yes", "Validated schema changes; multi-table RENAME TABLE is GoogleSQL-only."],
+        ["ALTER TABLE RENAME TO", "yes", "yes", "Validated schema changes; multi-table RENAME TABLE is GoogleSQL-only."],
+        ["RENAME TABLE", "yes", "yes", "Validated schema changes; multi-table RENAME TABLE is GoogleSQL-only."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.drop_table"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["DROP TABLE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DROP TABLE IF EXISTS", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.views"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE VIEW", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["CREATE OR REPLACE VIEW", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DROP VIEW", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["SQL SECURITY INVOKER view evaluation", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["SQL SECURITY INVOKER privilege checks", "noop", "yes", "Checks underlying object privileges for role-restricted sessions, including PLAN."],
+        ["SQL SECURITY DEFINER privilege checks", "noop", "yes", "Requires SELECT on the view instead of underlying objects."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.named_schemas"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE SCHEMA", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DROP SCHEMA", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Objects in named schemas", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.sequences"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE SEQUENCE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["ALTER SEQUENCE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DROP SEQUENCE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GET_NEXT_SEQUENCE_VALUE()", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GET_INTERNAL_SEQUENCE_STATE()", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Sequence counters across restart", "no", "yes", "Requires --data_dir; can skip up to 1,000 reserved values."],
+        ["Sequence counters after backup restore", "no", "yes", "Restores the saved sequence allocation state."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.udfs"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE FUNCTION", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["CREATE OR REPLACE FUNCTION", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DROP FUNCTION", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["SQL UDF dependency/cycle validation", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Remote UDF calls to a configured local HTTP backend", "noop", "yes", "Requires --remote_functions_host_port; propagates provider errors."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.placements"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["GoogleSQL CREATE PLACEMENT", "partial", "yes", "Adds lifecycle/partition-existence validation."],
+        ["GoogleSQL ALTER PLACEMENT", "partial", "yes", "Validates placement options and referenced partitions."],
+        ["GoogleSQL DROP PLACEMENT", "partial", "yes", "Adds safe-drop checks."],
+        ["PostgreSQL placement DDL", "no", "yes", "Translated placement lifecycle and placement-key DDL."],
+        ["Placement-key mutation validation", "partial", "yes", "Checks placement keys; all rows remain local."],
+        ["Placement preview DML restrictions", "no", "yes", "Optional --enforce_placement_dml_restrictions."],
+        ["INFORMATION_SCHEMA.PLACEMENTS", "no", "yes", "Upstream v1.5.59 adds this too; comparison remains v1.5.58."],
+        ["INFORMATION_SCHEMA.PLACEMENT_OPTIONS", "no", "yes", "Upstream v1.5.59 adds this too; comparison remains v1.5.58."]
+      ]
+    },
+    {
+      "feature_ids": ["types.bool_int_float"],
+      "upstream_source": "backend/datamodel/types.cc",
+      "checks": [
+        ["BOOL type", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["INT64 type", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["FLOAT32 type", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["FLOAT64 type", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["types.numeric"],
+      "upstream_source": "backend/datamodel/types.cc",
+      "checks": [
+        ["GoogleSQL NUMERIC type", "yes", "yes", "PostgreSQL NUMERIC cannot be a key column; persistence is tracked separately."],
+        ["PostgreSQL NUMERIC type", "yes", "yes", "PostgreSQL NUMERIC cannot be a key column; persistence is tracked separately."]
+      ]
+    },
+    {
+      "feature_ids": ["types.json"],
+      "upstream_source": "backend/datamodel/types.cc",
+      "checks": [
+        ["GoogleSQL JSON type", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["JSON null distinct from SQL NULL", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GoogleSQL BOOL()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL BOOL_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FLOAT64()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FLOAT64_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL INT64()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL INT64_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_ARRAY_APPEND()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_ARRAY_INSERT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_CONTAINS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_KEYS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_OBJECT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_QUERY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_QUERY_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_REMOVE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_SET()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_STRIP_NULLS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_TYPE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_VALUE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JSON_VALUE_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LAX_BOOL()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LAX_FLOAT64()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LAX_INT64()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LAX_STRING()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL PARSE_JSON()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL STRING()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL STRING_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TO_JSON()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TO_JSON_STRING()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."]
+      ]
+    },
+    {
+      "feature_ids": ["types.arrays"],
+      "upstream_source": "backend/datamodel/types.cc",
+      "checks": [
+        ["ARRAY type", "yes", "yes", "No nested ARRAY columns; supported scalar element types only."],
+        ["ARRAY parameter binding", "yes", "yes", "No nested ARRAY columns; supported scalar element types only."],
+        ["ARRAY element validation", "yes", "yes", "No nested ARRAY columns; supported scalar element types only."]
+      ]
+    },
+    {
+      "feature_ids": ["types.structs"],
+      "upstream_source": "frontend/converters/values.cc",
+      "checks": [
+        ["STRUCT query values", "yes", "yes", "GoogleSQL only; STRUCT is not a table-column type."],
+        ["ARRAY<STRUCT> query values", "yes", "yes", "GoogleSQL only; STRUCT is not a table-column type."],
+        ["STRUCT query parameters", "yes", "yes", "GoogleSQL only; STRUCT is not a table-column type."]
+      ]
+    },
+    {
+      "feature_ids": ["types.proto"],
+      "upstream_source": "backend/schema/catalog/proto_bundle.cc",
+      "checks": [
+        ["CREATE PROTO BUNDLE", "yes", "yes", "Query/in-memory support; persistent non-NULL PROTO/ENUM writes are unavailable."],
+        ["ALTER PROTO BUNDLE", "yes", "yes", "Query/in-memory support; persistent non-NULL PROTO/ENUM writes are unavailable."],
+        ["DROP PROTO BUNDLE", "yes", "yes", "Query/in-memory support; persistent non-NULL PROTO/ENUM writes are unavailable."],
+        ["PROTO type", "yes", "yes", "Query/in-memory support; persistent non-NULL PROTO/ENUM writes are unavailable."],
+        ["ENUM type", "yes", "yes", "Query/in-memory support; persistent non-NULL PROTO/ENUM writes are unavailable."]
+      ]
+    },
+    {
+      "feature_ids": ["types.interval"],
+      "upstream_source": "backend/datamodel/types.cc",
+      "checks": [
+        ["INTERVAL query type", "yes", "yes", "Queries only; INTERVAL columns are rejected."]
+      ]
+    },
+    {
+      "feature_ids": ["types.string_bytes_date_timestamp"],
+      "upstream_source": "backend/datamodel/types.cc",
+      "checks": [
+        ["STRING type", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["BYTES type", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DATE type", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["TIMESTAMP type", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["types.uuid"],
+      "upstream_source": "backend/datamodel/types.cc",
+      "checks": [
+        ["GoogleSQL UUID type", "partial", "yes", "Native typed keys, values, casts and public-API results."],
+        ["PostgreSQL UUID type", "partial", "yes", "Native typed keys, values, defaults and public-API results."],
+        ["PostgreSQL gen_random_uuid()", "partial", "yes", "Returns UUID; DEFAULT and RETURNING cases exist."],
+        ["UUID rows across restart", "no", "yes", "Requires --data_dir; native restart evidence in inventory."],
+        ["GoogleSQL NEW_UUID()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.select"],
+      "upstream_source": "backend/query/query_engine.cc",
+      "checks": [
+        ["SELECT filtering", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["ORDER BY", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["LIMIT clause", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["OFFSET clause", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["UNION ALL", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["UNION DISTINCT", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["INTERSECT", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["EXCEPT", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["SELECT * EXCEPT", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["UNNEST WITH OFFSET", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GoogleSQL ABS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ACOS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ACOSH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_CONCAT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_FILTER()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_FIRST()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_INCLUDES()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_INCLUDES_ALL()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_INCLUDES_ANY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_IS_DISTINCT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_LAST()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_LENGTH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_MAX()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_MIN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_REVERSE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_SLICE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_TO_STRING()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_TRANSFORM()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ASIN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ASINH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ATAN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ATAN2()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ATANH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL BIT_COUNT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL CEIL()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL COALESCE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL COS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL COSH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL DIV()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ERROR()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL EXP()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FARM_FINGERPRINT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FLOAT32()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FLOAT32_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FLOOR()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL GENERATE_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL GENERATE_UUID()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL GREATEST()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL IEEE_DIVIDE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL IF()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL IFNULL()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL IS_INF()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL IS_NAN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JUSTIFY_DAYS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JUSTIFY_HOURS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LEAST()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LOG()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LOG10()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL MD5()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL MOD()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL NULLIF()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL POW()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ROUND()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SAFE_ADD()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SAFE_DIVIDE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SAFE_MULTIPLY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SAFE_NEGATE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SAFE_SUBTRACT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SAFE_TO_JSON()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SHA1()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SHA256()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SHA512()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SIGN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SIN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SINH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SQRT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TAN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TANH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TRUNC()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL NET.IP_FROM_STRING()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."],
+        ["GoogleSQL NET.SAFE_IP_FROM_STRING()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."],
+        ["GoogleSQL NET.IP_TO_STRING()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."],
+        ["GoogleSQL NET.IP_NET_MASK()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."],
+        ["GoogleSQL NET.IP_TRUNC()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."],
+        ["GoogleSQL NET.IPV4_FROM_INT64()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."],
+        ["GoogleSQL NET.IPV4_TO_INT64()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."],
+        ["GoogleSQL NET.HOST()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."],
+        ["GoogleSQL NET.PUBLIC_SUFFIX()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."],
+        ["GoogleSQL NET.REG_DOMAIN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL network-function evaluation."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.joins"],
+      "upstream_source": "backend/query/query_engine.cc",
+      "checks": [
+        ["INNER JOIN", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["LEFT JOIN", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["RIGHT JOIN", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["FULL JOIN", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["CROSS JOIN", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Join against UNNEST", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.subqueries"],
+      "upstream_source": "backend/query/query_engine.cc",
+      "checks": [
+        ["Scalar subqueries", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["ARRAY subqueries", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["IN subqueries", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["EXISTS subqueries", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Correlated subqueries", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.parameters"],
+      "upstream_source": "backend/query/query_engine.cc",
+      "checks": [
+        ["GoogleSQL named parameters", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["PostgreSQL positional parameters", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Untyped parameter inference", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Missing-parameter validation", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.hints"],
+      "upstream_source": "backend/query/query_validator.cc",
+      "checks": [
+        ["FORCE_INDEX validation", "yes", "yes", "Checks index existence; PostgreSQL unknown indexes are ignored."],
+        ["LOCK_SCANNED_RANGES=exclusive lock effect", "noop", "yes", "Acquires exclusive locks."],
+        ["OPTIMIZER_VERSION query hint", "no", "noop", "Accepted and validated; no production optimizer selection."],
+        ["OPTIMIZER_VERSION DML hint", "no", "noop", "Accepted and validated; no production optimizer selection."],
+        ["OPTIMIZER_STATISTICS_PACKAGE hint effect", "noop", "noop", "Does not use a production statistics package."],
+        ["JOIN_METHOD hint effect", "noop", "noop", "Validated but does not select a production join implementation."],
+        ["INDEX_STRATEGY hint effect", "noop", "noop", "Validated without the physical optimization."],
+        ["GROUP_METHOD hint effect", "noop", "noop", "Validated without the physical optimization."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.query_modes"],
+      "upstream_source": "frontend/handlers/queries.cc",
+      "checks": [
+        ["PLAN query-plan tree", "no", "yes", "Analyzes without executing; local tree shape."],
+        ["PROFILE query-plan tree", "no", "yes", "Local engine plan and timing."],
+        ["PROFILE table-scan statistics", "no", "yes", "Measured local scans; DML reports root only."],
+        ["WITH_STATS execution statistics", "partial", "yes", "Local rows, time and CPU counters."],
+        ["WITH_PLAN_AND_STATS response", "partial", "yes", "Local plan plus execution statistics."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.tablesample"],
+      "upstream_source": "backend/query/query_validator.cc",
+      "checks": [
+        ["GoogleSQL TABLESAMPLE BERNOULLI", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GoogleSQL TABLESAMPLE RESERVOIR", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GoogleSQL TABLESAMPLE REPEATABLE", "no", "yes", "Seeded local sampling; not PostgreSQL REPEATABLE."]
+      ]
+    },
+    {
+      "feature_ids": ["vector.distance_functions"],
+      "upstream_source": "backend/query/analyzer_options.cc",
+      "checks": [
+        ["GoogleSQL COSINE_DISTANCE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL DOT_PRODUCT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL EUCLIDEAN_DISTANCE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["PostgreSQL spanner.cosine_distance()", "partial", "yes", "float4[]/float8[] signatures; DOT_PRODUCT also int8[]."],
+        ["PostgreSQL spanner.euclidean_distance()", "partial", "yes", "float4[]/float8[] signatures; DOT_PRODUCT also int8[]."],
+        ["PostgreSQL spanner.dot_product()", "partial", "yes", "float4[]/float8[] signatures; DOT_PRODUCT also int8[]."]
+      ]
+    },
+    {
+      "feature_ids": ["vector.ann_indexes"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["GoogleSQL APPROX_COSINE_DISTANCE()", "yes", "yes", "Returns exact nearest neighbors; no ANN recall/latency simulation."],
+        ["GoogleSQL APPROX_DOT_PRODUCT()", "yes", "yes", "Returns exact nearest neighbors; no ANN recall/latency simulation."],
+        ["GoogleSQL APPROX_EUCLIDEAN_DISTANCE()", "yes", "yes", "Returns exact nearest neighbors; no ANN recall/latency simulation."],
+        ["GoogleSQL CREATE VECTOR INDEX", "yes", "yes", "Validates index options; nearest-neighbor execution remains exact."],
+        ["GoogleSQL ALTER VECTOR INDEX", "yes", "yes", "Local validated metadata."],
+        ["GoogleSQL DROP VECTOR INDEX", "yes", "yes", "Local validated metadata."],
+        ["PostgreSQL CREATE INDEX USING ScaNN", "no", "yes", "DDL accepted and printed back in replayable form."],
+        ["PostgreSQL spanner.approx_cosine_distance()", "no", "yes", "Exact nearest neighbors; not a ScaNN ANN engine."],
+        ["PostgreSQL spanner.approx_euclidean_distance()", "no", "yes", "Exact nearest neighbors; not a ScaNN ANN engine."],
+        ["PostgreSQL spanner.approx_dot_product()", "no", "yes", "Exact nearest neighbors; not a ScaNN ANN engine."]
+      ]
+    },
+    {
+      "feature_ids": ["graph.gql_queries"],
+      "upstream_source": "backend/query/queryable_property_graph.cc",
+      "checks": [
+        ["GRAPH MATCH queries", "yes", "yes", "Shared reference evaluation; production limitations remain."],
+        ["GQL path queries", "yes", "yes", "Shared reference evaluation; production limitations remain."],
+        ["GoogleSQL DESTINATION_NODE_ID()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL EDGES()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ELEMENT_DEFINITION_NAME()", "no", "yes", "Fork adds this name to the allowlist."],
+        ["GoogleSQL ELEMENT_ID()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL IS_ACYCLIC()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL IS_SIMPLE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL IS_TRAIL()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LABELS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL NODES()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL PATH_FIRST()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL PATH_LAST()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL PATH_LENGTH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL PROPERTY_NAMES()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SOURCE_NODE_ID()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.aggregate_functions"],
+      "upstream_source": "backend/query/feature_filter/gsql_supported_functions.cc",
+      "checks": [
+        ["GoogleSQL ANY_VALUE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_AGG()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ARRAY_CONCAT_AGG()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL AVG()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL BIT_AND()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL BIT_OR()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL BIT_XOR()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL COUNT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL COUNTIF()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LOGICAL_AND()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LOGICAL_OR()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL MAX()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL MIN()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL STDDEV()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL STDDEV_SAMP()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL STRING_AGG()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SUM()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL VAR_SAMP()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL VARIANCE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.string_functions"],
+      "upstream_source": "backend/query/feature_filter/gsql_supported_functions.cc",
+      "checks": [
+        ["GoogleSQL BYTE_LENGTH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL CHAR_LENGTH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL CODE_POINTS_TO_BYTES()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL CODE_POINTS_TO_STRING()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL CONCAT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ENDS_WITH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FORMAT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FROM_BASE32()", "no", "yes", "Fork provides execution missing from the reference evaluator."],
+        ["GoogleSQL FROM_BASE64()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FROM_HEX()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LENGTH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LOWER()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LPAD()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL LTRIM()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL NORMALIZE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL NORMALIZE_AND_CASEFOLD()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL REGEXP_CONTAINS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL REGEXP_EXTRACT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL REGEXP_EXTRACT_ALL()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL REGEXP_REPLACE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL REPEAT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL REPLACE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL REVERSE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL RPAD()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL RTRIM()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SAFE_CONVERT_BYTES_TO_STRING()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SOUNDEX()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SPLIT()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SPLIT_SUBSTR()", "no", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL STARTS_WITH()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL STRPOS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL SUBSTR()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TO_BASE32()", "no", "yes", "Fork provides execution missing from the reference evaluator."],
+        ["GoogleSQL TO_BASE64()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TO_CODE_POINTS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TO_HEX()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TRIM()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL UPPER()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ZSTD_COMPRESS()", "no", "yes", "Fork execution override or enabled alias; representative query tests."],
+        ["GoogleSQL ZSTD_DECOMPRESS_TO_BYTES()", "no", "yes", "Fork execution override or enabled alias; representative query tests."],
+        ["GoogleSQL ZSTD_DECOMPRESS_TO_STRING()", "no", "yes", "Fork execution override or enabled alias; representative query tests."],
+        ["GoogleSQL LCASE()", "no", "yes", "Fork execution override or enabled alias; representative query tests."],
+        ["GoogleSQL UCASE()", "no", "yes", "Fork execution override or enabled alias; representative query tests."]
+      ]
+    },
+    {
+      "feature_ids": ["googlesql.date_timestamp_functions"],
+      "upstream_source": "backend/query/feature_filter/sql_feature_filter.cc",
+      "checks": [
+        ["GoogleSQL CURRENT_DATE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL CURRENT_TIMESTAMP()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL DATE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL DATE_ADD()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL DATE_DIFF()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL DATE_FROM_UNIX_DATE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL DATE_SUB()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL DATE_TRUNC()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FORMAT_DATE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL FORMAT_TIMESTAMP()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL GENERATE_DATE_ARRAY()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL JUSTIFY_INTERVAL()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL MAKE_INTERVAL()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL PARSE_DATE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL PARSE_TIMESTAMP()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TIMESTAMP()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TIMESTAMP_ADD()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TIMESTAMP_DIFF()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TIMESTAMP_MICROS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TIMESTAMP_MILLIS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TIMESTAMP_SECONDS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TIMESTAMP_SUB()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL TIMESTAMP_TRUNC()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL UNIX_DATE()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL UNIX_MICROS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL UNIX_MILLIS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL UNIX_SECONDS()", "yes", "yes", "Spanner allowlist and shared GoogleSQL evaluator; not every overload independently qualified."],
+        ["GoogleSQL ADDDATE()", "no", "yes", "Enabled string/date aliases; representative query tests."],
+        ["GoogleSQL SUBDATE()", "no", "yes", "Enabled string/date aliases; representative query tests."]
+      ]
+    },
+    {
+      "feature_ids": ["postgresql.create_database"],
+      "upstream_source": "frontend/handlers/databases.cc",
+      "checks": [
+        ["PostgreSQL database dialect", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["postgresql.queries"],
+      "upstream_source": "third_party/spanner_pg/transformer/forward_query.cc",
+      "checks": [
+        ["PostgreSQL generate_series()", "no", "yes", "Series in FROM; integer start/end/step cases."],
+        ["PostgreSQL spanner.split_substr()", "no", "yes", "Documented positional substring splitting."],
+        ["PostgreSQL make_interval()", "no", "yes", "Documented interval construction."],
+        ["PostgreSQL ILIKE operator", "partial", "yes", "Case-insensitive matching and escape handling."],
+        ["PostgreSQL !~~ operator", "partial", "yes", "Negated LIKE mapping."],
+        ["PostgreSQL regexp_replace() first-match semantics", "partial", "yes", "Corrects replacement behavior."],
+        ["PostgreSQL SUM(float8) on empty input", "partial", "yes", "Typed NULL result instead of disabled upstream cases."],
+        ["PostgreSQL SUM(float8) on all-NULL input", "partial", "yes", "Typed NULL result instead of disabled upstream cases."],
+        ["PostgreSQL AVG(float8) on empty input", "partial", "yes", "Typed NULL result instead of disabled upstream cases."],
+        ["PostgreSQL AVG(float8) on all-NULL input", "partial", "yes", "Typed NULL result instead of disabled upstream cases."],
+        ["PostgreSQL ARRAY_AGG(UUID)", "partial", "yes", "Preserves native UUID results."]
+      ]
+    },
+    {
+      "feature_ids": ["postgresql.pg_catalog", "metadata.pg_catalog"],
+      "upstream_source": "backend/query/pg_catalog.cc",
+      "checks": [
+        ["PostgreSQL pg_am", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_attrdef", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_attribute", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_class", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_collation", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_constraint", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_index", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_indexes", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_namespace", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_sequence", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_sequences", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_settings", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_tables", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_type", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_views", "yes", "yes", "Populated or static local catalog; not a complete PostgreSQL server catalog."],
+        ["PostgreSQL pg_proc named-schema UDF metadata", "partial", "yes", "Correct function/schema metadata."],
+        ["PostgreSQL catalog role filtering", "no", "yes", "Filters object rows by creator_role privileges."]
+      ]
+    },
+    {
+      "feature_ids": ["postgresql.synonyms"],
+      "upstream_source": "third_party/spanner_pg/ddl/pg_to_spanner_ddl_translator.cc",
+      "checks": [
+        ["PostgreSQL CREATE TABLE SYNONYM", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["PostgreSQL ALTER TABLE ADD SYNONYM", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["PostgreSQL ALTER TABLE DROP SYNONYM", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["postgresql.views"],
+      "upstream_source": "backend/query/queryable_view.cc",
+      "checks": [
+        ["PostgreSQL CREATE VIEW", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["PostgreSQL CREATE OR REPLACE VIEW", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["PostgreSQL DROP VIEW", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["postgresql.change_streams"],
+      "upstream_source": "frontend/handlers/change_streams.cc",
+      "checks": [
+        ["PostgreSQL CREATE CHANGE STREAM", "yes", "yes", "Partition distribution is simulated; restart behavior is tracked separately."],
+        ["PostgreSQL ALTER CHANGE STREAM", "yes", "yes", "Partition distribution is simulated; restart behavior is tracked separately."],
+        ["PostgreSQL DROP CHANGE STREAM", "yes", "yes", "Partition distribution is simulated; restart behavior is tracked separately."],
+        ["PostgreSQL spanner.read_json_<stream>()", "yes", "yes", "Partition distribution is simulated; restart behavior is tracked separately."]
+      ]
+    },
+    {
+      "feature_ids": ["postgresql.jsonb"],
+      "upstream_source": "third_party/spanner_pg/datatypes/common/jsonb/jsonb_value.cc",
+      "checks": [
+        ["PostgreSQL JSONB type", "yes", "yes", "Spanner JSONB semantics, not upstream PostgreSQL semantics."],
+        ["PostgreSQL JSONB concatenation order", "partial", "yes", "Preserves left operand elements before right operand."],
+        ["PostgreSQL JSONB negative-index ->", "partial", "yes", "Returns NULL per Spanner behavior."],
+        ["PostgreSQL JSONB negative-index ->>", "partial", "yes", "Returns NULL per Spanner behavior."],
+        ["PostgreSQL JSONB large numbers on macOS", "partial", "yes", "Up to 4,932 integer digits."]
+      ]
+    },
+    {
+      "feature_ids": ["postgresql.tablesample"],
+      "upstream_source": "third_party/spanner_pg/src/backend/access/tablesample/bernoulli.c",
+      "checks": [
+        ["PostgreSQL TABLESAMPLE BERNOULLI", "yes", "yes", "Inherited from upstream v1.5.57; PostgreSQL REPEATABLE remains rejected."],
+        ["PostgreSQL TABLESAMPLE SPANNER.RESERVOIR", "yes", "yes", "Inherited from upstream v1.5.57; PostgreSQL REPEATABLE remains rejected."]
+      ]
+    },
+    {
+      "feature_ids": ["writes.mutations_insert"],
+      "upstream_source": "frontend/converters/mutations.cc",
+      "checks": [
+        ["Insert mutation", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["InsertOrUpdate mutation", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Replace mutation", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["writes.mutations_update"],
+      "upstream_source": "frontend/converters/mutations.cc",
+      "checks": [
+        ["Update mutation", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["writes.mutations_delete"],
+      "upstream_source": "frontend/converters/mutations.cc",
+      "checks": [
+        ["Delete mutation by key", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Delete mutation by key range", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["writes.dml"],
+      "upstream_source": "backend/query/query_engine.cc",
+      "checks": [
+        ["INSERT statement", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["UPDATE statement", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DELETE statement", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["writes.partitioned_dml"],
+      "upstream_source": "backend/query/query_engine.cc",
+      "checks": [
+        ["Partitioned DML execution", "yes", "yes", "Local execution; no distributed parallelism."]
+      ]
+    },
+    {
+      "feature_ids": ["writes.upsert_dml"],
+      "upstream_source": "backend/query/insert_on_conflict_dml_execution.cc",
+      "checks": [
+        ["GoogleSQL INSERT OR IGNORE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GoogleSQL INSERT OR UPDATE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["PostgreSQL ON CONFLICT DO NOTHING", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["PostgreSQL ON CONFLICT DO UPDATE", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["writes.dml_returning"],
+      "upstream_source": "backend/query/query_engine.cc",
+      "checks": [
+        ["GoogleSQL THEN RETURN", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GoogleSQL THEN RETURN WITH ACTION", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["PostgreSQL RETURNING", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.read_write"],
+      "upstream_source": "backend/transaction/read_write_transaction.cc",
+      "checks": [
+        ["Read-write transaction read/query/write buffering", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.read_only"],
+      "upstream_source": "backend/transaction/read_only_transaction.cc",
+      "checks": [
+        ["Read-only transactions", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.commit_timestamps"],
+      "upstream_source": "backend/actions/column_value.cc",
+      "checks": [
+        ["PENDING_COMMIT_TIMESTAMP()", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["allow_commit_timestamp columns", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.stale_reads"],
+      "upstream_source": "frontend/converters/reads.cc",
+      "checks": [
+        ["Strong reads", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Exact read timestamp", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Exact staleness reads", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Bounded staleness reads", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.read_your_writes"],
+      "upstream_source": "backend/transaction/read_write_transaction.cc",
+      "checks": [
+        ["Read-your-writes in a read-write transaction", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.select_for_update"],
+      "upstream_source": "backend/query/query_validator.cc",
+      "checks": [
+        ["SELECT FOR UPDATE exclusive locking", "no", "yes", "Acquires exclusive locks; upstream syntax did not provide this full effect."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.transaction_errors"],
+      "upstream_source": "backend/transaction/read_write_transaction.cc",
+      "checks": [
+        ["ABORTED transaction retries", "yes", "yes", "Local error-state matrix has documented limitations."],
+        ["Failed-transaction state validation", "yes", "yes", "Local error-state matrix has documented limitations."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.isolation_levels"],
+      "upstream_source": "frontend/entities/session.cc",
+      "checks": [
+        ["SERIALIZABLE isolation", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["REPEATABLE_READ snapshot isolation", "no", "yes", "Snapshot at first read; validates write conflicts at commit."]
+      ]
+    },
+    {
+      "feature_ids": ["transactions.concurrency_model"],
+      "upstream_source": "backend/locking/manager.cc",
+      "checks": [
+        ["Disjoint read-write transactions commit concurrently", "no", "yes", "Key/range locks instead of whole-database exclusive concurrency."],
+        ["Wound-wait lock waiting", "no", "yes", "Configurable timeout; RPC-deadline handling differs from production."],
+        ["Deadlock aborts one transaction", "partial", "yes", "Two-key deadlock regression; retries still needed."],
+        ["Commit fault injection", "yes", "yes", "First-attempt commit aborts to exercise retry handling."]
+      ]
+    },
+    {
+      "feature_ids": ["indexes.secondary_indexes"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE INDEX", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DROP INDEX", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["NULL_FILTERED indexes", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GoogleSQL STORING index columns", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["PostgreSQL INCLUDE index columns", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["indexes.index_backfill"],
+      "upstream_source": "backend/schema/backfills/index_backfill.cc",
+      "checks": [
+        ["Index backfill", "yes", "yes", "Synchronous local backfill; no production scheduling model."]
+      ]
+    },
+    {
+      "feature_ids": ["indexes.unique_indexes"],
+      "upstream_source": "backend/actions/unique_index.cc",
+      "checks": [
+        ["Unique-index validation", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Unique-index conflict recheck at commit", "partial", "yes", "Prevents duplicates across concurrent buffered writes."]
+      ]
+    },
+    {
+      "feature_ids": ["indexes.foreign_keys"],
+      "upstream_source": "backend/actions/foreign_key.cc",
+      "checks": [
+        ["Foreign-key validation", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Foreign-key ON DELETE CASCADE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Foreign-key ON DELETE NO ACTION", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["indexes.check_constraints"],
+      "upstream_source": "backend/actions/check_constraint.cc",
+      "checks": [
+        ["CHECK constraint validation", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["indexes.generated_columns"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["Generated-column evaluation", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["indexes.identity_columns"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["IDENTITY columns", "yes", "yes", "Persistence of allocated counters is tracked under sequences."]
+      ]
+    },
+    {
+      "feature_ids": ["indexes.column_defaults"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["Column DEFAULT expressions", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["indexes.on_update"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["ON UPDATE column expressions", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.interleaving"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["INTERLEAVE IN PARENT", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["INTERLEAVE IN", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["ALTER TABLE SET ON DELETE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["ALTER TABLE SET INTERLEAVE IN", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["change_streams.create"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["GoogleSQL CREATE CHANGE STREAM", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GoogleSQL ALTER CHANGE STREAM", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["GoogleSQL DROP CHANGE STREAM", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Change stream FOR ALL", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Change stream table/column lists", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Change stream OLD_AND_NEW_VALUES", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Change stream NEW_VALUES", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Change stream NEW_ROW", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Change stream NEW_ROW_AND_OLD_VALUES", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["change_streams.read"],
+      "upstream_source": "frontend/handlers/change_streams.cc",
+      "checks": [
+        ["GoogleSQL READ_<stream>()", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Change-stream heartbeat records", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Change-stream child-partition records", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Change-stream resume-token continuation", "noop", "yes", "Token records timestamp, partition and record index."],
+        ["Change-stream scan-boundary commit capture", "partial", "yes", "Regression covers commit exactly on a scan-window boundary."],
+        ["Change-stream Update mutation records", "partial", "yes", "Captures update columns with the correct column/value alignment."],
+        ["Change-stream user transaction tags", "noop", "yes", "Propagates supplied transaction tags."],
+        ["Change-stream child query starting before child start", "partial", "yes", "Clamps to child start; avoids a stalled child query."]
+      ]
+    },
+    {
+      "feature_ids": ["change_streams.exclusions"],
+      "upstream_source": "backend/actions/change_stream.cc",
+      "checks": [
+        ["exclude_insert stream option", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["exclude_update stream option", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["exclude_delete stream option", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["allow_txn_exclusion stream option", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["exclude_txn_from_change_streams request option", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["change_streams.key_ranges"],
+      "upstream_source": "backend/schema/catalog/change_stream.h",
+      "checks": [
+        ["MUTABLE_KEY_RANGE partition-start deduplication", "no", "yes", "Emits move-in start record once, not on every scan."]
+      ]
+    },
+    {
+      "feature_ids": ["change_streams.partition_churn"],
+      "upstream_source": "backend/database/change_stream/change_stream_partition_churner.cc",
+      "checks": [
+        ["Timed change-stream partition split", "yes", "yes", "Timer-driven simulated distribution; all writes use one active partition."],
+        ["Timed change-stream partition merge", "yes", "yes", "Timer-driven simulated distribution; all writes use one active partition."],
+        ["Timed change-stream partition move", "yes", "yes", "Timer-driven simulated distribution; all writes use one active partition."],
+        ["Change-stream retention cleanup", "no", "yes", "Runs on churn cycles; disabled when churning is disabled."]
+      ]
+    },
+    {
+      "feature_ids": ["search.search_indexes"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE SEARCH INDEX", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DROP SEARCH INDEX", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["ALTER SEARCH INDEX ADD stored column", "no", "yes", "Both dialects; validates columns and dependencies."],
+        ["ALTER SEARCH INDEX DROP stored column", "no", "yes", "Both dialects; validates columns and dependencies."],
+        ["PostgreSQL search-index DDL round trip", "partial", "yes", "GetDatabaseDdl emits replayable CREATE SEARCH INDEX."]
+      ]
+    },
+    {
+      "feature_ids": ["search.search_functions"],
+      "upstream_source": "backend/query/search/search_evaluator.cc",
+      "checks": [
+        ["SEARCH()", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["SEARCH_SUBSTRING()", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["SEARCH_NGRAMS()", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["SNIPPET() documented JSON shape", "partial", "yes", "begin/end highlight strings plus source bounds."],
+        ["Search over SQL NULL token lists", "partial", "yes", "No crash or spurious match."],
+        ["Unicode RQUERY terms", "partial", "yes", "Parses UTF-8 terms."]
+      ]
+    },
+    {
+      "feature_ids": ["search.tokenization"],
+      "upstream_source": "backend/query/search/plain_full_text_tokenizer.cc",
+      "checks": [
+        ["TOKENIZE_FULLTEXT()", "yes", "yes", "Supported local tokenization; parameter-specific effects have separate rows."],
+        ["TOKENIZE_SUBSTRING()", "yes", "yes", "Supported local tokenization; parameter-specific effects have separate rows."],
+        ["TOKENIZE_NGRAMS()", "yes", "yes", "Supported local tokenization; parameter-specific effects have separate rows."],
+        ["TOKENIZE_NUMBER()", "yes", "yes", "Supported local tokenization; parameter-specific effects have separate rows."],
+        ["TOKENIZE_BOOL()", "yes", "yes", "Supported local tokenization; parameter-specific effects have separate rows."],
+        ["TOKENIZE_EXACT_MATCH()", "yes", "yes", "Supported local tokenization; parameter-specific effects have separate rows."],
+        ["TOKEN()", "yes", "yes", "Supported local tokenization; parameter-specific effects have separate rows."],
+        ["TOKENLIST_CONCAT()", "yes", "yes", "Supported local tokenization; parameter-specific effects have separate rows."],
+        ["HTML full-text tokenization", "no", "yes", "HTML 4 entities; excludes script/style content."],
+        ["French language_tag tokenization", "noop", "yes", "Documented French behavior; not every language independently verified."],
+        ["short_tokens_only_for_anchors effect", "noop", "yes", "Applies short-token anchoring behavior."],
+        ["Mixed remove_diacritics TOKENLIST_CONCAT", "partial", "yes", "Handles mixed token-list settings."],
+        ["PostgreSQL spanner.tokenize_substring relative_search_types", "partial", "yes", "Avoids the prior crash and applies supported relative options."],
+        ["DEBUG_TOKENLIST() output format", "partial", "yes", "Matches documented examples."]
+      ]
+    },
+    {
+      "feature_ids": ["search.scoring"],
+      "upstream_source": "backend/query/search/score_evaluator.cc",
+      "checks": [
+        ["SCORE() local score", "yes", "yes", "Deterministic local relevance, not production relevance."],
+        ["SCORE_NGRAMS() local score", "yes", "yes", "Deterministic local n-gram score."],
+        ["SCORE token_category_weights", "noop", "yes", "Applies provided category weights."],
+        ["SCORE version option effect", "noop", "noop", "Accepts version without changing local scoring."],
+        ["SCORE_NGRAMS array_aggregator", "no", "yes", "GoogleSQL aggregation option."]
+      ]
+    },
+    {
+      "feature_ids": ["vector.vector_type"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["ARRAY<FLOAT32> vector_length annotation", "yes", "yes", "Local validation; no dedicated vector storage engine."],
+        ["ARRAY<FLOAT64> vector_length annotation", "yes", "yes", "Local validation; no dedicated vector storage engine."]
+      ]
+    },
+    {
+      "feature_ids": ["vector.ann_recall_latency"],
+      "upstream_source": "backend/query/ann_functions_rewriter.cc",
+      "checks": [
+        ["ANN recall/latency trade-off simulation", "na", "na", "Exact scans cannot model production ANN tuning."]
+      ]
+    },
+    {
+      "feature_ids": ["vector.vector_query_options"],
+      "upstream_source": "backend/query/ann_functions_rewriter.cc",
+      "checks": [
+        ["num_leaves_to_search query tuning", "noop", "noop", "Validated but does not alter the exact scan."]
+      ]
+    },
+    {
+      "feature_ids": ["graph.ddl"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE PROPERTY GRAPH", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["CREATE OR REPLACE PROPERTY GRAPH", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DROP PROPERTY GRAPH", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["graph.graph_schema"],
+      "upstream_source": "backend/query/information_schema_catalog.cc",
+      "checks": [
+        ["Graph node-table metadata", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Graph edge-table metadata", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Graph label/property metadata", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["graph.algorithms"],
+      "upstream_source": "backend/query/graph/mock_graph_algo_table_valued_function.cc",
+      "checks": [
+        ["Graph algorithm PageRank", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm BetweennessCentrality", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm ClosenessCentrality", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm WeaklyConnectedComponents", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm ModularityClustering", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm CorrelationClustering", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm LabelPropagation", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm CliqueFinding", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm JaccardSimilarity", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm CosineSimilarity", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm CommonNeighborsSimilarity", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm TotalNeighborsSimilarity", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Graph algorithm ShortestPath", "noop", "yes", "Computes local results; methods may be emulator-defined. Upstream returns empty results."],
+        ["Personalized PageRank", "noop", "yes", "Uses supplied personalization inputs."],
+        ["Graph algorithm CALL PER ()", "noop", "yes", "Consumes preceding query rows."],
+        ["Graph EXPORT DATA to CLOUD_SPANNER tables", "noop", "yes", "Writes computed rows; violating rows may be skipped."],
+        ["Graph EXPORT DATA to CSV", "noop", "noop", "Validates options, then discards rows."],
+        ["Graph EXPORT DATA to Parquet", "noop", "noop", "Validates options, then discards rows."],
+        ["Graph EXPORT DATA to Avro", "noop", "noop", "Validates options, then discards rows."]
+      ]
+    },
+    {
+      "feature_ids": ["ml.models"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE MODEL REMOTE", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["CREATE OR REPLACE MODEL", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["ALTER MODEL SET OPTIONS", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["DROP MODEL", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["ml.ml_predict"],
+      "upstream_source": "backend/query/ml/ml_predict_table_valued_function.cc",
+      "checks": [
+        ["ML.PREDICT() placeholder execution", "noop", "noop", "Deterministic placeholder output by default; not trained-model inference."],
+        ["spanner.ml_predict_row() placeholder execution", "noop", "noop", "Deterministic placeholder output by default; not trained-model inference."],
+        ["AI.IF() placeholder execution", "noop", "noop", "Deterministic placeholder output by default; not trained-model inference."],
+        ["AI.SCORE() placeholder execution", "noop", "noop", "Deterministic placeholder output by default; not trained-model inference."],
+        ["AI.CLASSIFY() placeholder execution", "noop", "noop", "Deterministic placeholder output by default; not trained-model inference."]
+      ]
+    },
+    {
+      "feature_ids": ["ml.external_connections"],
+      "upstream_source": "backend/query/ml/model_evaluator.cc",
+      "checks": [
+        ["Google-hosted Vertex AI endpoint execution", "na", "na", "Not called by either local emulator."]
+      ]
+    },
+    {
+      "feature_ids": ["ml.remote_models"],
+      "upstream_source": "backend/query/ml/model_evaluator.cc",
+      "checks": [
+        ["Configured local model inference backend", "no", "yes", "Requires --remote_functions_host_port; a local HTTP provider, not Vertex AI."],
+        ["Configured provider error propagation", "no", "yes", "Requires --remote_functions_host_port; a local HTTP provider, not Vertex AI."],
+        ["Distinct request ID per provider call", "no", "yes", "Requires --remote_functions_host_port; a local HTTP provider, not Vertex AI."]
+      ]
+    },
+    {
+      "feature_ids": ["metadata.information_schema"],
+      "upstream_source": "backend/query/information_schema_catalog.cc",
+      "checks": [
+        ["INFORMATION_SCHEMA.TABLES", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["INFORMATION_SCHEMA.COLUMNS", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["INFORMATION_SCHEMA.INDEXES", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["INFORMATION_SCHEMA.VIEWS", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["INFORMATION_SCHEMA.SCHEMATA", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["INFORMATION_SCHEMA.SEQUENCES", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["INFORMATION_SCHEMA role-based object filtering", "no", "yes", "Filters metadata by creator_role."]
+      ]
+    },
+    {
+      "feature_ids": ["metadata.spanner_sys"],
+      "upstream_source": "backend/query/spanner_sys_catalog.cc",
+      "checks": [
+        ["SPANNER_SYS.QUERY_STATS_TOP_MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.QUERY_STATS_TOP_10MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.QUERY_STATS_TOP_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.QUERY_STATS_TOTAL_MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.QUERY_STATS_TOTAL_10MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.QUERY_STATS_TOTAL_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.READ_STATS_TOP_MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.READ_STATS_TOP_10MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.READ_STATS_TOP_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.READ_STATS_TOTAL_MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.READ_STATS_TOTAL_10MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.READ_STATS_TOTAL_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.TXN_STATS_TOP_MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.TXN_STATS_TOP_10MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.TXN_STATS_TOP_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.TXN_STATS_TOTAL_MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.TXN_STATS_TOTAL_10MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.TXN_STATS_TOTAL_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.LOCK_STATS_TOP_MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.LOCK_STATS_TOP_10MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.LOCK_STATS_TOP_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.LOCK_STATS_TOTAL_MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.LOCK_STATS_TOTAL_10MINUTE", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.LOCK_STATS_TOTAL_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.TABLE_OPERATIONS_STATS_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.COLUMN_OPERATIONS_STATS_HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.TABLE_SIZES_STATS_1HOUR", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.OLDEST_ACTIVE_QUERIES", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.ACTIVE_QUERIES_SUMMARY", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.ACTIVE_PARTITIONED_DMLS", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.ROW_DELETION_POLICIES", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.USER_SPLIT_POINTS", "no", "yes", "Measured local values or stored metadata; physical fields may be zero. Refer to inventory for exact table variants."],
+        ["SPANNER_SYS.TABLE_OPERATIONS_STATS_MINUTE", "no", "yes", "Measured local operation counts for the named interval."],
+        ["SPANNER_SYS.TABLE_OPERATIONS_STATS_10MINUTE", "no", "yes", "Measured local operation counts for the named interval."],
+        ["SPANNER_SYS.COLUMN_OPERATIONS_STATS_MINUTE", "no", "yes", "Measured local operation counts for the named interval."],
+        ["SPANNER_SYS.COLUMN_OPERATIONS_STATS_10MINUTE", "no", "yes", "Measured local operation counts for the named interval."],
+        ["SPANNER_SYS.SUPPORTED_OPTIMIZER_VERSIONS", "yes", "yes", "Static supported-version catalog; inherited from upstream."]
+      ]
+    },
+    {
+      "feature_ids": ["metadata.database_roles_metadata"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["INFORMATION_SCHEMA.ROLES", "no", "yes", "Reports persisted role/grant metadata in the supported local scope."],
+        ["INFORMATION_SCHEMA.ROLE_GRANTEES", "no", "yes", "Reports persisted role/grant metadata in the supported local scope."],
+        ["INFORMATION_SCHEMA.TABLE_PRIVILEGES", "no", "yes", "Reports persisted role/grant metadata in the supported local scope."],
+        ["INFORMATION_SCHEMA.COLUMN_PRIVILEGES", "no", "yes", "Reports persisted role/grant metadata in the supported local scope."],
+        ["INFORMATION_SCHEMA.ROUTINE_PRIVILEGES", "no", "yes", "Reports persisted role/grant metadata in the supported local scope."]
+      ]
+    },
+    {
+      "feature_ids": ["metadata.operation_metadata"],
+      "upstream_source": "frontend/entities/operation.cc",
+      "checks": [
+        ["Typed long-running operation metadata", "yes", "yes", "Operations normally complete before the request returns."]
+      ]
+    },
+    {
+      "feature_ids": ["security.iam_enforcement"],
+      "upstream_source": "frontend/handlers/policies.cc",
+      "checks": [
+        ["Authenticated IAM authorization decisions", "na", "na", "No authenticated principal reaches the emulator."]
+      ]
+    },
+    {
+      "feature_ids": ["security.fine_grained_access"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["GRANT SELECT privilege", "noop", "yes", "Both dialects; sessions without creator_role retain full access."],
+        ["GRANT INSERT privilege", "noop", "yes", "Both dialects; sessions without creator_role retain full access."],
+        ["GRANT UPDATE privilege", "noop", "yes", "Both dialects; sessions without creator_role retain full access."],
+        ["GRANT DELETE privilege", "noop", "yes", "Both dialects; sessions without creator_role retain full access."],
+        ["GRANT EXECUTE privilege", "noop", "yes", "Both dialects; sessions without creator_role retain full access."],
+        ["GRANT USAGE ON SCHEMA", "noop", "yes", "Both dialects; sessions without creator_role retain full access."],
+        ["GRANT role membership", "noop", "yes", "Both dialects; sessions without creator_role retain full access."],
+        ["REVOKE object privilege", "noop", "yes", "Both dialects; sessions without creator_role retain full access."],
+        ["REVOKE role membership", "noop", "yes", "Both dialects; sessions without creator_role retain full access."],
+        ["Column-level privilege enforcement", "noop", "yes", "Both dialects; sessions without creator_role retain full access."]
+      ]
+    },
+    {
+      "feature_ids": ["security.encryption"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["Customer-managed encryption keys", "na", "na", "Local data is plaintext; CMEK unavailable."]
+      ]
+    },
+    {
+      "feature_ids": ["security.audit_logs"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["Cloud Audit Logs", "na", "na", "No production audit logging."]
+      ]
+    },
+    {
+      "feature_ids": ["ops.replication"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["Distributed replication", "na", "na", "No distributed local deployment simulation."],
+        ["Multi-region serving", "na", "na", "No distributed local deployment simulation."],
+        ["Physical regional row placement", "na", "na", "No distributed local deployment simulation."]
+      ]
+    },
+    {
+      "feature_ids": ["ops.autoscaling"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["Physical compute autoscaling", "na", "na", "Capacity is local metadata."]
+      ]
+    },
+    {
+      "feature_ids": ["ops.monitoring"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["Cloud Monitoring integration", "na", "na", "Not emulated."]
+      ]
+    },
+    {
+      "feature_ids": ["ops.quotas"],
+      "upstream_source": "common/limits.h",
+      "checks": [
+        ["Table-count limit validation", "yes", "yes", "Selected API/schema limits only, not all cloud quotas."],
+        ["Index-count limit validation", "yes", "yes", "Selected API/schema limits only, not all cloud quotas."],
+        ["Mutation-count validation", "yes", "yes", "Selected API/schema limits only, not all cloud quotas."],
+        ["Value-size validation", "yes", "yes", "Selected API/schema limits only, not all cloud quotas."]
+      ]
+    },
+    {
+      "feature_ids": ["ops.rate_quotas"],
+      "upstream_source": "README.md",
+      "checks": [
+        ["Admin API rate quotas", "na", "na", "Not enforced locally."],
+        ["Capacity-based admission quotas", "na", "na", "Not enforced locally."]
+      ]
+    },
+    {
+      "feature_ids": ["ops.leader_options"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["default_leader physical routing effect", "noop", "noop", "Stored metadata does not select a real regional leader."]
+      ]
+    },
+    {
+      "feature_ids": ["clients.grpc_endpoint"],
+      "upstream_source": "frontend/server/server.cc",
+      "checks": [
+        ["Spanner gRPC endpoint", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["clients.rest_gateway"],
+      "upstream_source": "gateway/gateway.go",
+      "checks": [
+        ["Spanner REST gateway", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Google JSON REST error envelope", "partial", "yes", "Preserves HTTP status, canonical name and standard details."]
+      ]
+    },
+    {
+      "feature_ids": ["clients.client_libraries"],
+      "upstream_source": "frontend/server/server.cc",
+      "checks": [
+        ["Python Spanner client", "yes", "yes", "Connects through SPANNER_EMULATOR_HOST; dated client checks in TESTING.md."],
+        ["Go Spanner client", "yes", "yes", "Connects through SPANNER_EMULATOR_HOST; dated client checks in TESTING.md."],
+        ["Node.js Spanner client", "yes", "yes", "Connects through SPANNER_EMULATOR_HOST; dated client checks in TESTING.md."],
+        ["Java Spanner client", "yes", "yes", "Connects through SPANNER_EMULATOR_HOST; dated client checks in TESTING.md."],
+        ["C++ Spanner client", "yes", "yes", "Connects through SPANNER_EMULATOR_HOST; dated client checks in TESTING.md."]
+      ]
+    },
+    {
+      "feature_ids": ["clients.jdbc"],
+      "upstream_source": "frontend/server/server.cc",
+      "checks": [
+        ["Spanner JDBC driver", "yes", "yes", "PostgreSQL wire clients require PGAdapter."],
+        ["PGAdapter with pgJDBC", "yes", "yes", "PostgreSQL wire clients require PGAdapter."],
+        ["PGAdapter with psql", "yes", "yes", "PostgreSQL wire clients require PGAdapter."]
+      ]
+    },
+    {
+      "feature_ids": ["clients.cli"],
+      "upstream_source": "binaries/gateway_main.go",
+      "checks": [
+        ["gcloud Spanner commands with endpoint override", "yes", "yes", "Fork uses a separately launched endpoint; gcloud emulators spanner start launches upstream."]
+      ]
+    },
+    {
+      "feature_ids": ["clients.docker"],
+      "upstream_source": "build/docker/Dockerfile.ubuntu",
+      "checks": [
+        ["Docker gRPC port 9010", "yes", "yes", "Standalone image usage; not a fresh registry qualification."],
+        ["Docker REST port 9020", "yes", "yes", "Standalone image usage; not a fresh registry qualification."]
+      ]
+    },
+    {
+      "feature_ids": ["emulator.in_memory"],
+      "upstream_source": "backend/storage/in_memory_storage.cc",
+      "checks": [
+        ["In-memory operation", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["emulator.persistence"],
+      "upstream_source": "frontend/collections/database_manager.cc",
+      "checks": [
+        ["Committed row persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Schema DDL persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Instance metadata persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Database metadata persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Instance partition persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["IAM policy persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Long-running operation persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Backup metadata persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Backup schedule persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Change-stream record persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Change-stream partition-history persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["SPANNER_SYS interval persistence", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Exclusive data-directory process lock", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Persistent TOKENLIST values", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Persistent PostgreSQL NUMERIC values", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Persistent PostgreSQL JSONB values", "no", "yes", "Requires --data_dir; power-loss durability and type limitations remain documented."],
+        ["Persistent non-NULL PROTO values", "no", "no", "Value codec returns UNIMPLEMENTED; no commit is stored."],
+        ["Persistent non-NULL ENUM values", "no", "no", "Value codec returns UNIMPLEMENTED; no commit is stored."],
+        ["Persist sessions across restart", "no", "no", "Clients must create fresh sessions."],
+        ["Persist open transactions across restart", "no", "no", "Uncommitted work is transient."]
+      ]
+    },
+    {
+      "feature_ids": ["emulator.startup"],
+      "upstream_source": "binaries/emulator_main.cc",
+      "checks": [
+        ["Configurable gRPC listener address", "yes", "yes", "Implemented for local development; inventory notes define limits."],
+        ["Configurable REST listener address", "yes", "yes", "Implemented for local development; inventory notes define limits."]
+      ]
+    },
+    {
+      "feature_ids": ["emulator.packaging"],
+      "upstream_source": "build/docker/Dockerfile.ubuntu",
+      "checks": [
+        ["Linux amd64 build target", "yes", "yes", "Build targets are source evidence, not proof of a published/qualified image."],
+        ["Linux arm64 build target", "yes", "yes", "Build targets are source evidence, not proof of a published/qualified image."],
+        ["Native macOS arm64 build workflow", "no", "yes", "Documented fork build workflow."],
+        ["Cached build.sh packaging entry point", "no", "yes", "BuildKit/Bazel caches and native Linux artifact extraction."]
+      ]
+    },
+    {
+      "feature_ids": ["data.sessions.multiplexed"],
+      "upstream_source": "frontend/collections/session_manager.cc",
+      "checks": [
+        ["Multiplexed session transactions", "yes", "yes", "Sessions remain transient across restart."],
+        ["Multiplexed precommit-token retry handling", "yes", "yes", "Sessions remain transient across restart."]
+      ]
+    },
+    {
+      "feature_ids": ["data.directed_reads_data_boost"],
+      "upstream_source": "frontend/common/validations.cc",
+      "checks": [
+        ["Directed-read replica routing", "noop", "noop", "Options are validated but run on the same local engine."],
+        ["Data Boost separate compute", "noop", "noop", "Options are validated but run on the same local engine."]
+      ]
+    },
+    {
+      "feature_ids": ["emulator.restore_fault_isolation"],
+      "upstream_source": "binaries/emulator_main.cc",
+      "checks": [
+        ["Per-database restore failure isolation", "no", "yes", "Keeps healthy databases available; preserves failed data in quarantine."],
+        ["Quarantine via --repair_corrupted_databases", "no", "yes", "Keeps healthy databases available; preserves failed data in quarantine."],
+        ["Drop an unavailable restored database", "no", "yes", "Keeps healthy databases available; preserves failed data in quarantine."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.row_deletion_policy"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["GoogleSQL ROW DELETION POLICY DDL", "yes", "yes", "Validates and stores policy."],
+        ["PostgreSQL TTL INTERVAL DDL", "yes", "yes", "Validates and stores policy."],
+        ["TTL background deletion", "noop", "yes", "Default sweep interval 60 seconds; may contend with users."],
+        ["TTL delete change-stream records", "no", "yes", "RowDeletionPolicy tag and system-transaction flag."],
+        ["exclude_ttl_deletes stream option effect", "noop", "yes", "Filters sweeper deletes."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.locality_groups"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["CREATE LOCALITY GROUP", "noop", "noop", "DDL/catalog metadata only; no storage tiering."],
+        ["ALTER LOCALITY GROUP", "noop", "noop", "DDL/catalog metadata only; no storage tiering."],
+        ["DROP LOCALITY GROUP", "noop", "noop", "DDL/catalog metadata only; no storage tiering."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.database_options"],
+      "upstream_source": "backend/schema/updater/schema_updater.cc",
+      "checks": [
+        ["version_retention_period enforcement", "partial", "yes", "Enforced in historical reads, pruning and backup timestamps."],
+        ["default_time_zone query effect", "noop", "yes", "Applies to query/default/check/view evaluation."],
+        ["default_sequence_kind option", "yes", "yes", "Validated default sequence kind."],
+        ["score_version metadata", "noop", "noop", "Stored metadata; no production scoring engine."],
+        ["witness_location physical effect", "noop", "noop", "No witness placement."],
+        ["read_lease_regions physical effect", "noop", "noop", "No regional read leases."],
+        ["per_placement_routing_metadata physical effect", "noop", "noop", "Metadata only."],
+        ["columnar_policy physical effect", "noop", "noop", "No separate columnar storage engine."]
+      ]
+    },
+    {
+      "feature_ids": ["schema.queues"],
+      "upstream_source": "backend/schema/catalog/queue.cc",
+      "checks": [
+        ["Internal Queue schema nodes", "yes", "yes", "Catalog and validators inherited upstream."],
+        ["CREATE QUEUE statement", "no", "no", "Not exposed in this fork baseline; v1.5.59 adds queues."],
+        ["ALTER QUEUE statement", "no", "no", "Not exposed in this fork baseline."],
+        ["DROP QUEUE statement", "no", "no", "Not exposed in this fork baseline."],
+        ["Queue RECEIVE execution", "no", "no", "Not exposed in this fork baseline."],
+        ["Queue RENEWLEASE execution", "no", "no", "Not exposed in this fork baseline."]
+      ]
+    }
+  ]
+}

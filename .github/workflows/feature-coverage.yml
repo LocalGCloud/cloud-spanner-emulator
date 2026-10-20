@@ -5,6 +5,11 @@ on:
     paths:
       - 'docs/feature-coverage.yaml'
       - 'docs/feature-coverage.md'
+      - 'docs/emulator-comparison.md'
+      - 'docs/emulator-comparison-checklist.json'
+      - 'tools/emulator_comparison.py'
+      - 'tools/emulator_comparison_test.py'
+      - 'backend/query/feature_filter/gsql_supported_functions.cc'
       - 'tools/feature_coverage.py'
       - 'tools/feature_coverage_test.py'
       - 'frontend/server/server.cc'
@@ -13,6 +18,11 @@ on:
     paths:
       - 'docs/feature-coverage.yaml'
       - 'docs/feature-coverage.md'
+      - 'docs/emulator-comparison.md'
+      - 'docs/emulator-comparison-checklist.json'
+      - 'tools/emulator_comparison.py'
+      - 'tools/emulator_comparison_test.py'
+      - 'backend/query/feature_filter/gsql_supported_functions.cc'
       - 'tools/feature_coverage.py'
       - 'tools/feature_coverage_test.py'
       - 'frontend/server/server.cc'
@@ -27,6 +37,8 @@ jobs:
         with:
           python-version: '3.x'
       - name: Run unit tests
-        run: python3 -m unittest tools.feature_coverage_test
+        run: python3 -m unittest tools.feature_coverage_test tools.emulator_comparison_test
       - name: Check generated feature coverage
         run: python3 tools/feature_coverage.py check
+      - name: Check generated individual-feature comparison
+        run: python3 -m tools.emulator_comparison check

@@ -9,6 +9,9 @@ releases are merged separately; the merged baseline is v1.5.58 (`a081a7e7`,
 
 - Added a versioned side-by-side comparison with developer benefits and code/test
   evidence. It distinguishes inherited features from fork additions.
+- Added an individual ✓ / ✗ checklist with generated totals, separate partial
+  and no-effect markers, and validation for inventory, RPC and function-name
+  coverage. Kept the high-level comparison for a quick overview.
 - Reconciled upstream baseline statements, linked overview counts to the generated
   inventory, and scoped qualification claims to their recorded builds and dates.
 - Removed the fixed change-stream scan-boundary gap and updated transaction-tag
