@@ -148,12 +148,12 @@ as the user's writes.
    record with `is_last_record_in_transaction_in_partition`, and converts each
    record to an `InsertOp` on the data table.
 
-Fixed values: `record_sequence` is `%08d` starting at `00000000`,
+Record fields: `record_sequence` is `%08d` starting at `00000000`,
 `server_transaction_id` is the transaction ID, `commit_timestamp` is the
 commit timestamp sentinel (filled in at flush),
-`number_of_partitions_in_transaction` is 1, and `transaction_tag` is empty
-and `is_system_transaction` is `false`, except in the row deletion policy
-sweeper's transactions, which set `transaction_tag = "RowDeletionPolicy"` and
+`number_of_partitions_in_transaction` is 1, `transaction_tag` carries the
+supplied user tag (empty by default), and `is_system_transaction` is `false`,
+except in the row deletion policy sweeper's transactions, which set `transaction_tag = "RowDeletionPolicy"` and
 `is_system_transaction = true`. Empty value maps are written as `{}`.
 `CloudValueToJSONValue` encodes `INT64` and `NUMERIC` as strings and `BYTES`
 and `PROTO` as base64.
@@ -241,9 +241,10 @@ the records the stream already returned. For `MUTABLE_KEY_RANGE` streams,
 partition start (`move_in`) records are sent once, from the first scan;
 earlier builds re-sent them on every scan.
 
-Consecutive time slices meet at a microsecond boundary, and a commit exactly
-on that boundary can be skipped. This is a pre-existing bug, listed in
-[Known gaps](../known-gaps.md#known-bugs).
+Consecutive scan slices use half-open intervals without skipping their shared
+boundary. `CommitOnChopBoundaryIsCaptured` in
+[`change_streams_test.cc`](../../frontend/handlers/change_streams_test.cc)
+covers a commit exactly at that boundary.
 
 ## Persistence
 

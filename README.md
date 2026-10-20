@@ -58,9 +58,11 @@ above. Appending only flags fails to start. Common flags are described in
 ## What this fork adds
 
 The full list, with limits for each, is in [Capabilities](docs/capabilities.md).
-Of the 155 features in the [coverage matrix](docs/feature-coverage.md), 138 are
-supported, 8 are accepted without effect, and 9 don't apply locally
-(2026-09-28).
+See the [side-by-side comparison](docs/emulator-comparison.md) for the differences
+from Google's emulator and the developer workflows they enable. The
+[generated coverage summary](docs/feature-coverage.md#summary) is the source of
+truth for inventory counts; these are feature-area records, not counts of
+individual SQL functions or a percentage of production parity.
 
 - **Persistence** with `--data_dir`: rows, schema, sequence counters,
   instances, instance partitions, IAM policies, operations, backups and
@@ -109,9 +111,10 @@ supported, 8 are accepted without effect, and 9 don't apply locally
   partition start records. See the [changelog](docs/CHANGELOG.md).
 - **Builds and qualification**: multi-arch images, native macOS arm64 builds,
   and cached local builds via `./build.sh` (BuildKit cache mounts and local Bazel
-  disk cache). The packaged Docker image is 100% qualified across external
-  client SDKs and persistence/feature test suites (`tests/image_verification_test.py`).
-  See [Building](docs/building.md) and [Testing](docs/TESTING.md).
+  disk cache). See [Building](docs/building.md) and the dated
+  [qualification evidence](docs/TESTING.md#qualification-evidence). The recorded
+  September image checks do not qualify later source changes or LocalCloud
+  integration.
 
 ## Known gaps
 
@@ -126,12 +129,15 @@ Everything known not to work, or to work differently from Cloud Spanner, is in
 - `APPROX_*` vector searches return exact results, and some graph algorithm
   results are emulator-defined where Spanner doesn't publish its method.
 - Change stream partitioning is simulated: all writes go to one partition.
-- This fork hasn't merged upstream releases after 2026-08-03.
+- The merged upstream baseline is v1.5.58 (`a081a7e7`, 2026-09-14 commit).
+  Upstream v1.5.59, released 2026-10-14, is not merged; see the
+  [comparison baseline](docs/emulator-comparison.md#comparison-baseline).
 
 ## Documentation
 
 | Document | Covers |
 |----------|--------|
+| [Emulator comparison](docs/emulator-comparison.md) | Google's emulator versus this fork: behavior, developer value, and evidence |
 | [Capabilities](docs/capabilities.md) | What works, by area, including what this fork adds |
 | [Known gaps](docs/known-gaps.md) | What doesn't work or differs from Cloud Spanner |
 | [Feature coverage](docs/feature-coverage.md) | Per-feature status with evidence; machine-readable in [`feature-coverage.yaml`](docs/feature-coverage.yaml) |

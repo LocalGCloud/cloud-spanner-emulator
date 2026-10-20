@@ -1,6 +1,6 @@
 # Independent audit prompt: Spanner emulator feature coverage
 
-> **Superseded 2026-09-28:** all records closed; current counts 155 = 137 supported / 9 accepted-no-op / 9 not-applicable. See the [usability audit worksheet](plans/2026-09-27-usability-audit-worksheet.md) and the [closure plan](plans/2026-09-27-usability-closure-plan.md). The text below is the historical record and is not kept up to date.
+> **Historical checkpoint; superseded.** The text below preserves the 2026-09-27 audit request and is not kept up to date. Use the [generated inventory summary](feature-coverage.md#summary) for current counts and [Testing](TESTING.md#qualification-evidence) for dated evidence. The later [usability audit worksheet](plans/2026-09-27-usability-audit-worksheet.md) and [closure plan](plans/2026-09-27-usability-closure-plan.md) are also historical records.
 
 **Checkpoint:** 2026-09-27 on jay-spanner-extended; the checkout contains uncommitted work.  
 **Purpose:** Give a fresh reviewer the complete open-feature inventory, its current explanation, and a falsifiable gate. This is an independent evaluation request, not an implementation assignment.

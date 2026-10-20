@@ -141,14 +141,15 @@ resume tokens, wound-wait lock waits, persisted `SPANNER_SYS` statistics, the
 the combined native suite only: 164 of 164 targets passed with
 fixed-environment Bazel on commit `bd6a9646`. The client matrix and the
 restart probe were not re-run for them, so those results still describe the
-closure build. The coverage inventory now counts 155 records: 138 supported,
-8 accepted without effect, and 9 not applicable.
+closure build. Current inventory counts are in the
+[generated summary](feature-coverage.md#summary); the historical results above
+do not imply that every current record was exercised by those runs.
 
 ### Packaged Docker image qualification (2026-09-28)
 
 Following the native build rounds, the packaged Docker image
-`localcloud-spanner-emulator:local` (built via `./build.sh`) was 100% qualified
-across all five verification tiers:
+`localcloud-spanner-emulator:local` (built via `./build.sh`) was recorded as
+passing the following five groups of checks:
 
 1. **Client compatibility matrix** (`tests/client_matrix/` against `localhost:9010`
    and `http://localhost:9020`): REST (22/22 with Google JSON error envelopes
@@ -176,6 +177,21 @@ across all five verification tiers:
    execution statistics), GQL property graph `CALL PageRank(...)` score
    calculations, full-text Unicode search with `SEARCH(TOKENIZE_FULLTEXT(...), ...)`,
    and PostgreSQL `CREATE INDEX ... USING scann` with `spanner.approx_cosine_distance`.
+
+### Changes after the recorded image qualification
+
+The September results describe that local image and those test cases. They do
+not establish the contents of a currently published tag, qualification of both
+architectures, or integration through LocalCloud's own packaging and startup.
+
+- The [2026-10-12 persistence fixes](CHANGELOG.md#2026-10-12-persistent-storage-no-longer-stops-the-emulator)
+  have recorded focused native test evidence. Their new image restart cases
+  were not run in that change.
+- Commit `aa2520bf` added change-stream update-mutation and child-partition
+  regressions. Test source is present; this documentation reconciliation did
+  not execute those tests.
+- The 2026-10-20 reconciliation checks document generation, inventory validation,
+  and evidence links. It is not a fresh runtime or Docker qualification.
 
 ## Coverage requirements
 

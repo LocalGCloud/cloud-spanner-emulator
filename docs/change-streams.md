@@ -349,8 +349,9 @@ For a PostgreSQL database, the flow is the same with these changes:
   for the transaction. The last one has
   `is_last_record_in_transaction_in_partition = true`.
 - **Fixed fields.** `number_of_partitions_in_transaction` is always `1`. For
-  user transactions `transaction_tag` is empty and `is_system_transaction` is
-  `false`; deletes by row deletion policies (TTL) have
+  user transactions `transaction_tag` carries the supplied tag (empty when
+  none was supplied) and `is_system_transaction` is `false`; deletes by row
+  deletion policies (TTL) have
   `transaction_tag = 'RowDeletionPolicy'` and `is_system_transaction = true`.
 - **Empty values** are `{}`, not `null`.
 - **`keys`** always holds the primary key columns.
@@ -485,9 +486,8 @@ These views list change streams:
 |------------|--------|
 | All writes go to one partition: the active token that sorts first. | You can't test how work spreads across partitions. The other partitions return only heartbeats and child partitions records. |
 | Partitions are normally replaced on a timer (20–40 seconds), not by load. | Readers must follow child tokens often. A partition query with no end returns when its partition is replaced; churn retries can delay it. |
-| `transaction_tag` is empty for user transactions, and `number_of_partitions_in_transaction` is always 1. TTL deletes carry `transaction_tag = 'RowDeletionPolicy'` and `is_system_transaction = true`. | You can't test logic that uses user transaction tags or multi-partition transactions. |
+| User transaction tags are propagated; TTL deletes carry `transaction_tag = 'RowDeletionPolicy'` and `is_system_transaction = true`. `number_of_partitions_in_transaction` is always 1. | Multi-partition transaction behavior is not simulated. |
 | TTL deletions run every `--row_deletion_policy_sweep_interval_seconds` (default 60), not within production's roughly 72 hours. | Expired rows disappear, and their delete records appear, much sooner than in production. |
 | Setting some options to `NULL` doesn't reset them. | For example, the old `retention_period` still applies. `value_capture_type = NULL` does reset to its default. |
 | Partition replacement uses a read-write transaction that can contend with user transactions. | Conflicting transactions can abort. Retry aborted transactions, as the client libraries do. |
 | Records past `retention_period` are deleted by the partition churner, not continuously. | Deletion lags by up to one churn pass. With `--enable_change_stream_churning=false`, records are never deleted and disk use grows with change volume. |
-| A partition query's scan windows meet at a microsecond boundary, and a commit exactly on the boundary can be skipped (a pre-existing bug found by reading the code). | Rare; it needs a commit at exactly that microsecond. |

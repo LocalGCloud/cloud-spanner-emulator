@@ -1,8 +1,20 @@
 # Changelog
 
 Changes in this fork (`jay-spanner-extended`), newest first. Upstream emulator
-releases are merged separately; the last one merged is the 2026-08-03 import.
-Upstream's 2026-09-03 and 2026-09-14 imports aren't merged yet.
+releases are merged separately; the merged baseline is v1.5.58 (`a081a7e7`,
+2026-09-14 commit), integrated by `90f17557`. Upstream v1.5.59 (released
+2026-10-14) is not merged. See the [comparison](emulator-comparison.md).
+
+## [2026-10-20] Documentation reconciliation and emulator comparison
+
+- Added a versioned side-by-side comparison with developer benefits and code/test
+  evidence. It distinguishes inherited features from fork additions.
+- Reconciled upstream baseline statements, linked overview counts to the generated
+  inventory, and scoped qualification claims to their recorded builds and dates.
+- Removed the fixed change-stream scan-boundary gap and updated transaction-tag
+  documentation from the current implementation and regression tests.
+- Documentation checks only; no emulator build, image qualification, publication,
+  or LocalCloud integration run was performed for this update.
 
 ## [2026-10-12] Persistent storage no longer stops the emulator
 

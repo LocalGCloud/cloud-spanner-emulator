@@ -3,14 +3,18 @@
 What this emulator supports, by area. "(fork)" marks what this fork added or
 fixed; everything else comes from Google's emulator. Limits that matter are
 noted inline, and the full list of what doesn't work is in
-[Known gaps](known-gaps.md). For per-feature status with code and test
-evidence, see the [feature coverage matrix](feature-coverage.md) and its
+[Known gaps](known-gaps.md). For a versioned side-by-side view and developer
+benefits, see [Emulator comparison](emulator-comparison.md). For per-feature
+status with code and test evidence, see the [feature coverage matrix](feature-coverage.md) and its
 machine-readable form, [`feature-coverage.yaml`](feature-coverage.yaml).
 
 Reviewed 2026-09-24 against `jay-spanner-extended`; updated 2026-09-28 after the
 developer-usability closure ([plan](plans/2026-09-27-usability-closure-plan.md),
 [worksheet](plans/2026-09-27-usability-audit-worksheet.md)) and the
 remaining-limitations batches that followed it.
+
+Documentation reconciled 2026-10-20 against `aa2520bf`; this was not a new
+full-inventory or runtime audit.
 
 ## At a glance
 
@@ -124,7 +128,8 @@ UUID key and value mutations, keyed reads, casts, and typed SQL results are
 tested through the public API in both dialects. PostgreSQL
 `DEFAULT gen_random_uuid()` and `INSERT ... RETURNING`, UUID change-stream
 records, and native `--data_dir` process restart are tested. Packaged
-LocalCloud behavior has not been qualified by these native tests.
+LocalCloud behavior is not established by these native tests; see the
+[qualification scope](TESTING.md#changes-after-the-recorded-image-qualification).
 
 `jsonb` accepts numbers up to Spanner's 4,932 integer digits on every
 platform, including native macOS builds (fork).
@@ -133,8 +138,8 @@ platform, including native macOS builds (fork).
 
 SQL runs on the GoogleSQL reference implementation. Tested functions include:
 
-- every Spanner-documented GoogleSQL function, including `TO_BASE32`,
-  `FROM_BASE32`, the `ZSTD_*` functions, `SPLIT_SUBSTR` and the
+- GoogleSQL functions covered by the inventory and conformance cases, including
+  `TO_BASE32`, `FROM_BASE32`, the `ZSTD_*` functions, `SPLIT_SUBSTR` and the
   `LCASE`/`UCASE`/`ADDDATE`/`SUBDATE` aliases (fork). An official
   doc-example run (1,165 examples) found no emulator defect apart from the
   `DEBUG_TOKENLIST` output format, which now matches both documented examples
@@ -319,5 +324,6 @@ SQLSTATE as `ErrorInfo` (fork). Field masks accept the JSON form
   by commit.
 - Native macOS arm64 builds and archives.
 - Cached local builds with `build.sh`. See [Building](building.md).
-- Packaged Docker image fully qualified across client SDKs, volume persistence,
-  and extended feature spot checks via `tests/image_verification_test.py`.
+- The September local Docker build has recorded client, restart and feature
+  checks. See [Testing](TESTING.md#qualification-evidence) for dates and scope;
+  later source changes need their own image qualification.

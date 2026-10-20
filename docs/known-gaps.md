@@ -14,8 +14,13 @@ remaining-limitations batches. The evidence is recorded in the
 closure ran native unit, conformance, `--data_dir` restart and public-endpoint
 SDK/driver checks; the remaining-limitations batches re-ran the combined native suite (164 of 164
 targets on `bd6a9646`). On 2026-09-28, the packaged Docker image
-`localcloud-spanner-emulator:local` was fully qualified against both the client
-matrix and the 5-step image verification suite (`tests/image_verification_test.py`).
+`localcloud-spanner-emulator:local` was recorded as passing the client matrix
+and five image-check groups. See [Testing](TESTING.md#qualification-evidence)
+for the historical results and limits; later source changes and LocalCloud
+integration are not qualified by that run.
+
+Documentation reconciled 2026-10-20 against `aa2520bf`; this was not a new
+full-inventory or runtime audit.
 
 ## Known bugs
 
@@ -29,7 +34,7 @@ over NULL token lists, PostgreSQL JSONB operators and `regexp_replace`,
 catalog views, and `ListBackups` filter precedence) are listed in the
 [changelog's 2026-09-28 entry](CHANGELOG.md#2026-09-28-developer-usability-closure).
 
-The earlier [unique-index incident](../openspec/changes/fix-unique-index-restore-isolation/tasks.md)
+The earlier [unique-index incident](CHANGELOG.md#2026-09-28-remaining-limitations)
 is fixed and closed: with `--data_dir`, range reads and range deletes could
 skip rows, because range scans assumed content order while the on-disk key
 order sorts a table's keys by encoded length first. Unique index checks then missed existing values, so
@@ -38,7 +43,7 @@ concurrent stress test (which failed about half its runs before the fix and
 passed 30 of 30 after) cover it; the on-disk format is unchanged. See the
 [changelog's remaining-limitations entry](CHANGELOG.md#2026-09-28-remaining-limitations).
 
-Open bugs: None currently open. The two previously documented open bugs (graph
+The two previously documented bugs (graph
 query `RETURN ... ORDER BY` ordering ignored by GoogleSQL reference evaluator's
 scrambling, and change stream microsecond boundary commit skip during interval
 chopping) have been resolved and covered by regression tests.
@@ -331,10 +336,9 @@ Details are in [Change streams](change-streams.md).
 ## Operations and observability
 
 - Audit logs, Cloud Logging and Cloud Monitoring aren't emulated.
-- The packaged Docker image was fully qualified on 2026-09-28 via
-  `tests/image_verification_test.py` and the client matrix (REST, Go, Node,
-  Python, Java, JDBC, PGAdapter, psql). LocalCloud packaging integration
-  is qualified via the same Docker image.
+- Recorded image checks cover a standalone local Docker build. They do not
+  qualify later changes, published tags, both architectures, or LocalCloud
+  packaging integration. See [Testing](TESTING.md#qualification-evidence).
 
 ## Running the emulator (fork)
 
