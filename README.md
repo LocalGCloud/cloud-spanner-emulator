@@ -137,7 +137,7 @@ Everything known not to work, or to work differently from Cloud Spanner, is in
 
 | Document | Covers |
 |----------|--------|
-| [Emulator comparison](docs/emulator-comparison.md) | Google's emulator versus this fork: behavior, developer value, and evidence |
+| [Emulator comparison](docs/emulator-comparison.md) | Both emulators against documented production Spanner features: official references, coverage, and evidence |
 | [Capabilities](docs/capabilities.md) | What works, by area, including what this fork adds |
 | [Known gaps](docs/known-gaps.md) | What doesn't work or differs from Cloud Spanner |
 | [Feature coverage](docs/feature-coverage.md) | Per-feature status with evidence; machine-readable in [`feature-coverage.yaml`](docs/feature-coverage.yaml) |

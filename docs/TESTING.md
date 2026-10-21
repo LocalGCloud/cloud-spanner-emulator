@@ -118,7 +118,11 @@ emulator feature behavior. There is no configured watch-mode command.
 The [individual-feature comparison](emulator-comparison.md#individual-feature-scorecard)
 has its own structured checklist and generated section. Its checks require every
 canonical inventory record, registered RPC and public GoogleSQL allowlist name to
-be represented, reject duplicate row names, and verify the generated totals:
+be represented, reject duplicate row names, and verify the generated totals.
+Every scored row must link to official production Spanner documentation; local
+extensions and unmatched references need explicit exclusions and do not affect
+production coverage totals. Cloud-only production capabilities unavailable in an
+emulator are marked unavailable, rather than not applicable:
 
 ```bash
 python3 -m unittest tools.emulator_comparison_test

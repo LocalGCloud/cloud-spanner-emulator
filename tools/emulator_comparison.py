@@ -5,6 +5,7 @@ import collections
 import json
 from pathlib import Path
 import re
+from urllib.parse import urlparse
 
 from tools import feature_coverage as coverage
 
@@ -24,20 +25,33 @@ def validate(data, inventory, root=ROOT):
     covered, names = set(), set()
     assert data['upstream_revision'] == 'a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28'
     assert data['fork_revision'] == 'aa2520bfd2ae5bced1657505c288f9a985831a5a'
+    assert data['baseline'] == 'production-google-cloud-spanner'
+    excluded = data['excluded_checks']
     for group in data['groups']:
         ids = group['feature_ids']
         assert ids and set(ids) <= features.keys(), f'Unknown feature IDs: {ids}'
         covered.update(ids)
         assert group['upstream_source'] and group['checks'], ids
-        for name, upstream, extended, note in group['checks']:
+        for name, upstream, extended, note, reference in group['checks']:
             assert name and name not in names, f'Duplicate or empty check: {name}'
             names.add(name)
             assert upstream in SYMBOLS and extended in SYMBOLS, name
             assert note, f'Missing scope: {name}'
+            if reference is None:
+                assert excluded.get(name), f'Missing production reference or exclusion: {name}'
+            else:
+                parsed = urlparse(reference)
+                assert (parsed.scheme == 'https' and
+                        parsed.hostname in {'cloud.google.com', 'docs.cloud.google.com'} and
+                        parsed.path.startswith('/spanner/') and
+                        '/emulator' not in parsed.path), f'Not a production Spanner reference: {name}'
+                assert name not in excluded, f'Excluded check has a production reference: {name}'
+                assert 'na' not in {upstream, extended}, f'Production capability cannot be N/A: {name}'
         for fid in ids:
             for path in features[fid]['evidence'].get('implementation', []):
                 assert (root / path).exists(), path
     assert covered == features.keys(), f'Missing inventory records: {features.keys() - covered}'
+    assert set(excluded) <= names, 'Stale excluded checks'
     for entry in inventory['rpc_surface']:
         assert entry['rpc'] in names, f'Missing individual RPC: {entry["rpc"]}'
     source = (root / 'backend/query/feature_filter/gsql_supported_functions.cc').read_text()
@@ -50,17 +64,23 @@ def validate(data, inventory, root=ROOT):
 
 def render(data, inventory, root=ROOT):
     features = validate(data, inventory, root)
-    rows = [row for group in data['groups'] for row in group['checks']]
+    all_rows = [row for group in data['groups'] for row in group['checks']]
+    rows = [row for row in all_rows if row[4] is not None]
     upstream = collections.Counter(row[1] for row in rows)
     extended = collections.Counter(row[2] for row in rows)
-    added = sum(u in {'no', 'noop'} and f == 'yes' for _, u, f, _ in rows)
-    expanded = sum(u == 'partial' and f == 'yes' for _, u, f, _ in rows)
     lines = [BEGIN, '## Individual-feature scorecard', '',
-        f'This checklist contains **{len(rows)} individual checks**, covers all '
-        f'**{len(features)} canonical inventory records**, and lists every registered '
-        'RPC and every public name in the GoogleSQL allowlist separately. Bundled '
-        'inventory records are expanded into operations, types, functions and '
-        'behaviors. Headings only help navigation; each table row is counted separately.', '',
+        f'The scored baseline contains **{len(rows)} production-documented checks**. '
+        'Each row links to an official Google Cloud Spanner reference defining the '
+        'feature, function or behavior; the two status columns describe emulator '
+        'coverage of that production contract. Google\'s emulator source is evidence '
+        'for its column, not the definition of the baseline.', '',
+        f'All **{len(features)} canonical inventory records** and **{len(all_rows)} '
+        'individual checks** remain accounted for. Local extensions and checks '
+        'without a verified production counterpart appear in the '
+        '[unscored appendix](#local-extensions-and-excluded-checks). '
+        'The function list is the tracked subset, not a complete census of current '
+        'production Spanner functions. Official reference pages and linked anchors '
+        f'were checked on **{data["production_reference_reviewed"]}**.', '',
         'These are source-reviewed local capabilities at the pinned versions above, '
         'not benchmark results or a fresh test run. A check mark applies only to '
         'the behavior named in its row; consult the linked inventory notes for limits. '
@@ -72,24 +92,27 @@ def render(data, inventory, root=ROOT):
         '| Symbol | Meaning |', '| --- | --- |']
     lines += [f'| {SYMBOLS[key]} | {label} |' for key, label in LABELS.items()]
     lines += ['', '### Checklist metrics', '',
-              '| Status | Google v1.5.58 | Extended |', '| --- | ---: | ---: |']
+              '| Production-contract coverage | Google emulator v1.5.58 | Extended emulator |', '| --- | ---: | ---: |']
     lines += [f'| {SYMBOLS[key]} {label} | {upstream[key]} | {extended[key]} |'
               for key, label in LABELS.items()]
-    lines += [f'| **Total individual checks** | **{len(rows)}** | **{len(rows)}** |', '',
-              f'**{added} checks add implemented behavior** where the upstream baseline '
-              f'is unavailable or has no effect; **{expanded} more expand partial '
-              'behavior**. Counts describe this checklist only. They are not a '
-              'production-parity percentage, and splitting a feature into more rows '
-              'does not make it more important. Shared features are counted in both columns.', '']
+    lines += [f'| **Production-documented checks** | **{len(rows)}** | **{len(rows)}** |', '',
+              f'**{len(all_rows) - len(rows)} local or unmatched checks are excluded '
+              'from these totals.** A production feature unavailable in an emulator '
+              'is marked ✗, even when it is cloud-only. Counts are an unweighted '
+              'inventory of the documented subset, not a production-parity percentage. '
+              'A ✓ means implemented for the stated local development scope; it does '
+              'not establish production durability, scale, performance or every '
+              'documented variant.', '']
     categories = {c.get('id', c['name']): c['name'] for c in inventory['categories']}
     for category, heading in categories.items():
         groups = [g for g in data['groups']
-                  if features[g['feature_ids'][0]]['category'] == category]
+                  if features[g['feature_ids'][0]]['category'] == category
+                  and any(row[4] is not None for row in g['checks'])]
         if not groups:
             continue
         lines += [f'### {heading}', '',
-                  '| Individual feature / behavior | Google v1.5.58 | Extended | Scope / difference | Evidence |',
-                  '| --- | :---: | :---: | --- | --- |']
+                  '| Production feature / behavior | Official Spanner reference | Google emulator v1.5.58 | Extended | Scope / difference | Emulator evidence |',
+                  '| --- | --- | :---: | :---: | --- | --- |']
         for group in groups:
             fid = group['feature_ids'][0]
             feature = features[fid]
@@ -100,7 +123,9 @@ def render(data, inventory, root=ROOT):
                 evidence += f' · [code](../{implementation[0]})'
             if tests:
                 evidence += f' · [test](../{tests[0]})'
-            for name, u, f, note in group['checks']:
+            for name, u, f, note, reference in group['checks']:
+                if reference is None:
+                    continue
                 source = group['upstream_source']
                 if name.startswith('GoogleSQL ') and name.endswith('()'):
                     source = 'backend/query/feature_filter/gsql_supported_functions.cc'
@@ -117,12 +142,25 @@ def render(data, inventory, root=ROOT):
                 upstream_url = ('https://github.com/GoogleCloudPlatform/cloud-spanner-emulator/blob/'
                                 + data['upstream_revision'] + '/' + source)
                 lines.append('| ' + ' | '.join([
-                    coverage.md_escape(name), SYMBOLS[u], SYMBOLS[f],
+                    coverage.md_escape(name), f'[Google docs]({reference})', SYMBOLS[u], SYMBOLS[f],
                     coverage.md_escape(note), f'[upstream]({upstream_url}) · ' + function_evidence]) + ' |')
         lines.append('')
+    lines += ['### Local extensions and excluded checks', '',
+              'These rows do not define production feature coverage and do not enter '
+              'the scorecard totals. An unmatched reference means the production '
+              'counterpart was not established, not that Google Cloud lacks it.', '',
+              '| Local or unmatched check | Google emulator v1.5.58 | Extended | Reason excluded |',
+              '| --- | :---: | :---: | --- |']
+    for name, u, f, note, reference in all_rows:
+        if reference is None:
+            lines.append('| ' + ' | '.join([coverage.md_escape(name), SYMBOLS[u], SYMBOLS[f],
+                         coverage.md_escape(data['excluded_checks'][name])]) + ' |')
+    lines.append('')
     lines += ['### Updating the checklist', '',
               'Edit `docs/emulator-comparison-checklist.json`, keeping the versioned '
-              'evidence and each row\'s scope explicit. Fork evidence and detailed limits '
+              'evidence, production reference and each row\'s scope explicit. Use a '
+              'verified official Spanner URL for every scored row; record an explicit '
+              'exclusion for local-only or unmatched checks. Fork evidence and detailed limits '
               'remain in `docs/feature-coverage.yaml`. Then run:', '', '```shell',
               'python3 -m tools.emulator_comparison generate',
               'python3 -m tools.emulator_comparison check',

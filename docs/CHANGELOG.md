@@ -12,6 +12,10 @@ releases are merged separately; the merged baseline is v1.5.58 (`a081a7e7`,
 - Added an individual ✓ / ✗ checklist with generated totals, separate partial
   and no-effect markers, and validation for inventory, RPC and function-name
   coverage. Kept the high-level comparison for a quick overview.
+- Made official production Spanner documentation the feature-contract baseline.
+  Added a verified Google documentation reference to every scored row, kept the
+  emulator source columns as implementation evidence, and excluded local tooling
+  and unmatched contracts from production coverage totals.
 - Reconciled upstream baseline statements, linked overview counts to the generated
   inventory, and scoped qualification claims to their recorded builds and dates.
 - Removed the fixed change-stream scan-boundary gap and updated transaction-tag
