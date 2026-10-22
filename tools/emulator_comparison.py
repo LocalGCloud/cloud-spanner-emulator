@@ -15,14 +15,38 @@ DOCUMENT = ROOT / 'docs/emulator-comparison.md'
 BEGIN = '<!-- individual-feature-matrix:start -->'
 END = '<!-- individual-feature-matrix:end -->'
 SYMBOLS = {'yes': '✓', 'no': '✗', 'partial': '◐', 'noop': '○', 'na': '—', 'unknown': '?'}
+DESCRIPTION_LENGTH = (50, 220)
+# A description explains the production Google Cloud Spanner feature in plain text. These
+# patterns reject wording about the emulator, its sources or the repository, and anything
+# that would break a Markdown table cell.
+INTERNAL_WORDING = re.compile(
+    r'emulat|\bfork|upstream|local\s*cloud|goccy|\bgit\b|\bbranch(?:es)?\b|\bevidence\b'
+    r'|\btests?\b|\w+_test\b|(?-i:\b[A-Za-z]*[a-z]Test\b)|\btesting\b'
+    r'|://|\bwww\.|\.(?:com|org|io|dev)\b'
+    r'|\b(?!Node\.js\b)[\w-]+\.(?:cc|h|hpp|py|go|js|mjs|ts|json|ya?ml|md|proto|sql|sh|txt|csv|cfg|toml|bzl)\b',
+    re.I)
+MARKUP = re.compile(r'[`|<>\n\r\t]|\]\(|\*\*|^\s|\s$|\s{2}')
 LABELS = {'yes': 'Implemented', 'no': 'Unavailable', 'partial': 'Partial',
           'noop': 'Accepted without the described effect', 'na': 'Not applicable',
           'unknown': 'Not established by this source review'}
 
 
+def check_description(name, description):
+    """Rejects a missing description or one that is not plain text about the production feature."""
+    assert isinstance(description, str) and description.strip(), f'Missing description: {name}'
+    low, high = DESCRIPTION_LENGTH
+    assert low <= len(description) <= high, (
+        f'Description for {name} must be {low}-{high} characters, not {len(description)}')
+    assert description.endswith('.'), f'Description must end with a period: {name}'
+    assert not MARKUP.search(description), f'Description must be plain text without | or markup: {name}'
+    internal = INTERNAL_WORDING.search(description)
+    assert not internal, f'Description has internal wording ({internal.group(0)!r}): {name}'
+    assert description.lower().rstrip('.') != name.lower(), f'Description repeats the name: {name}'
+
+
 def validate(data, inventory, root=ROOT):
     features = {f['id']: f for f in coverage.iter_features(inventory)}
-    covered, names = set(), set()
+    covered, names, descriptions = set(), set(), {}
     assert data['upstream_revision'] == 'a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28'
     assert data['fork_revision'] == 'aa2520bfd2ae5bced1657505c288f9a985831a5a'
     assert data['baseline'] == 'production-google-cloud-spanner'
@@ -32,9 +56,15 @@ def validate(data, inventory, root=ROOT):
         assert ids and set(ids) <= features.keys(), f'Unknown feature IDs: {ids}'
         covered.update(ids)
         assert group['upstream_source'] and group['checks'], ids
-        for name, upstream, extended, note, reference in group['checks']:
+        for row in group['checks']:
+            assert len(row) == 6, (f'Missing description or extra element (a check is [name, upstream, '
+                                   f'extended, note, reference, description]): {row[0]}')
+            name, upstream, extended, note, reference, description = row
             assert name and name not in names, f'Duplicate or empty check: {name}'
             names.add(name)
+            check_description(name, description)
+            other = descriptions.setdefault(description.lower(), name)
+            assert other == name, f'Description reused by {other} and {name}: each check needs its own'
             assert upstream in SYMBOLS and extended in SYMBOLS, name
             assert note, f'Missing scope: {name}'
             if reference is None:
@@ -70,10 +100,11 @@ def render(data, inventory, root=ROOT):
     extended = collections.Counter(row[2] for row in rows)
     lines = [BEGIN, '## Individual-feature scorecard', '',
         f'The scored baseline contains **{len(rows)} production-documented checks**. '
-        'Each row links to an official Google Cloud Spanner reference defining the '
-        'feature, function or behavior; the two status columns describe emulator '
-        'coverage of that production contract. Google\'s emulator source is evidence '
-        'for its column, not the definition of the baseline.', '',
+        'Each row describes the production feature in plain words and links to an '
+        'official Google Cloud Spanner reference defining the feature, function or '
+        'behavior; the two status columns describe emulator coverage of that '
+        'production contract. Google\'s emulator source is evidence for its column, '
+        'not the definition of the baseline.', '',
         f'All **{len(features)} canonical inventory records** and **{len(all_rows)} '
         'individual checks** remain accounted for. Local extensions and checks '
         'without a verified production counterpart appear in the '
@@ -111,8 +142,8 @@ def render(data, inventory, root=ROOT):
         if not groups:
             continue
         lines += [f'### {heading}', '',
-                  '| Production feature / behavior | Official Spanner reference | Google emulator v1.5.58 | Extended | Scope / difference | Emulator evidence |',
-                  '| --- | --- | :---: | :---: | --- | --- |']
+                  '| Production feature / behavior | Description | Official Spanner reference | Google emulator v1.5.58 | Extended | Scope / difference | Emulator evidence |',
+                  '| --- | --- | --- | :---: | :---: | --- | --- |']
         for group in groups:
             fid = group['feature_ids'][0]
             feature = features[fid]
@@ -123,7 +154,7 @@ def render(data, inventory, root=ROOT):
                 evidence += f' · [code](../{implementation[0]})'
             if tests:
                 evidence += f' · [test](../{tests[0]})'
-            for name, u, f, note, reference in group['checks']:
+            for name, u, f, note, reference, description in group['checks']:
                 if reference is None:
                     continue
                 source = group['upstream_source']
@@ -142,23 +173,29 @@ def render(data, inventory, root=ROOT):
                 upstream_url = ('https://github.com/GoogleCloudPlatform/cloud-spanner-emulator/blob/'
                                 + data['upstream_revision'] + '/' + source)
                 lines.append('| ' + ' | '.join([
-                    coverage.md_escape(name), f'[Google docs]({reference})', SYMBOLS[u], SYMBOLS[f],
+                    coverage.md_escape(name), coverage.md_escape(description),
+                    f'[Google docs]({reference})', SYMBOLS[u], SYMBOLS[f],
                     coverage.md_escape(note), f'[upstream]({upstream_url}) · ' + function_evidence]) + ' |')
         lines.append('')
     lines += ['### Local extensions and excluded checks', '',
               'These rows do not define production feature coverage and do not enter '
               'the scorecard totals. An unmatched reference means the production '
               'counterpart was not established, not that Google Cloud lacks it.', '',
-              '| Local or unmatched check | Google emulator v1.5.58 | Extended | Reason excluded |',
-              '| --- | :---: | :---: | --- |']
-    for name, u, f, note, reference in all_rows:
+              '| Local or unmatched check | Description | Google emulator v1.5.58 | Extended | Reason excluded |',
+              '| --- | --- | :---: | :---: | --- |']
+    for name, u, f, note, reference, description in all_rows:
         if reference is None:
-            lines.append('| ' + ' | '.join([coverage.md_escape(name), SYMBOLS[u], SYMBOLS[f],
+            lines.append('| ' + ' | '.join([coverage.md_escape(name), coverage.md_escape(description),
+                         SYMBOLS[u], SYMBOLS[f],
                          coverage.md_escape(data['excluded_checks'][name])]) + ' |')
     lines.append('')
     lines += ['### Updating the checklist', '',
               'Edit `docs/emulator-comparison-checklist.json`, keeping the versioned '
-              'evidence, production reference and each row\'s scope explicit. Use a '
+              'evidence, production reference and each row\'s scope explicit. Each check '
+              'is `[name, google_status, extended_status, scope, reference, description]`; '
+              'the description is one or two plain-text sentences (50-220 characters, no '
+              '`|`, markup or emulator wording) saying what the production feature does, '
+              'takes or returns, and no two checks may share one. Use a '
               'verified official Spanner URL for every scored row; record an explicit '
               'exclusion for local-only or unmatched checks. Fork evidence and detailed limits '
               'remain in `docs/feature-coverage.yaml`. Then run:', '', '```shell',
