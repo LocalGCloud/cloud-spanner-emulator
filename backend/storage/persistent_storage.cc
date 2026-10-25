@@ -1038,13 +1038,13 @@ absl::Status PersistentStorage::Delete(absl::Time timestamp,
 absl::Status PersistentStorage::ApplyRowOps(
     absl::Time timestamp, const std::vector<StorageRowOp>& ops) {
   // Each op decides what to put by reading LevelDB, so it can't see earlier
-  // ops in the same batch. That matches applying them one by one only when no
-  // row appears twice, which holds for a commit: TransactionStore keeps one
-  // buffered op per row.
+  // ops in the same batch; a repeated row would silently lose the atomicity
+  // this method promises. Commits never repeat a row (TransactionStore keeps
+  // one buffered op per row), so refuse rather than apply one by one.
   std::set<std::pair<TableID, std::string>> rows;
   for (const StorageRowOp& op : ops) {
     if (!rows.emplace(op.table_id, EncodeKey(op.key)).second) {
-      return Storage::ApplyRowOps(timestamp, ops);
+      return absl::InternalError("ApplyRowOps requires distinct rows");
     }
   }
 
@@ -1073,15 +1073,19 @@ absl::Status PersistentStorage::ApplyRowOps(
 void PersistentStorage::PruneExpiredVersions(
     absl::Time timestamp, const std::vector<std::string>& cell_prefixes) {
   leveldb::WriteBatch gc_batch;
+  int deletes = 0;
   for (const std::string& cell_prefix : cell_prefixes) {
-    RemoveExpiredVersions(cell_prefix, timestamp, &gc_batch);
+    deletes += RemoveExpiredVersions(cell_prefix, timestamp, &gc_batch);
+  }
+  if (deletes == 0) {
+    return;  // Nothing expired: skip the synchronous write round-trip.
   }
   write_queue_.Submit(std::move(gc_batch));  // Best-effort GC.
 }
 
-void PersistentStorage::RemoveExpiredVersions(const std::string& cell_prefix,
-                                              absl::Time timestamp,
-                                              leveldb::WriteBatch* batch) {
+int PersistentStorage::RemoveExpiredVersions(const std::string& cell_prefix,
+                                             absl::Time timestamp,
+                                             leveldb::WriteBatch* batch) {
   absl::MutexLock lock(&version_retention_period_mu_);
   absl::Time cutoff = timestamp - version_retention_period_;
   std::string cutoff_ts = EncodeTimestamp(cutoff);
@@ -1111,12 +1115,13 @@ void PersistentStorage::RemoveExpiredVersions(const std::string& cell_prefix,
       break;  // Past the cutoff, remaining versions are within retention.
     }
   }
-  if (!it->status().ok()) return;  // Skip GC on I/O error.
+  if (!it->status().ok()) return 0;  // Skip GC on I/O error.
 
   // Delete all versions except the most recent one before cutoff.
   for (const auto& key : keys_to_delete) {
     batch->Delete(key);
   }
+  return static_cast<int>(keys_to_delete.size());
 }
 
 void PersistentStorage::SetVersionRetentionPeriod(

@@ -16,6 +16,7 @@
 
 #include "backend/storage/key_codec.h"
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -32,8 +33,11 @@ namespace backend {
 
 namespace {
 
-// Type prefix bytes. These are chosen so that NULLs sort before all other
-// values (nulls-first) and Infinity sorts after everything.
+// Type prefix bytes. Non-NULL tags occupy 0x01..0x0A ascending and, once
+// inverted for a descending column, 0xF5..0xFE. The NULL markers are never
+// inverted (Key::Compare places NULL by nulls-first/last alone, whatever the
+// column direction), so they sit outside both ranges: 0x00 below everything,
+// 0xFE above every ascending tag, 0xFF above every descending tag.
 constexpr uint8_t kNullFirst = 0x00;
 constexpr uint8_t kBoolFalse = 0x01;
 constexpr uint8_t kBoolTrue = 0x02;
@@ -46,7 +50,7 @@ constexpr uint8_t kDate = 0x08;
 constexpr uint8_t kNumeric = 0x09;
 constexpr uint8_t kUuid = 0x0A;
 constexpr uint8_t kNullLast = 0xFE;
-constexpr uint8_t kInfinity = 0xFF;
+constexpr uint8_t kNullLastDescending = 0xFF;
 
 void AppendBigEndian64(std::string* out, uint64_t val) {
   char buf[8];
@@ -97,9 +101,12 @@ void EncodeColumn(const googlesql::Value& value, bool is_descending,
   size_t start_pos = out->size();
 
   if (!value.is_valid() || value.is_null()) {
-    out->push_back(is_nulls_last ? kNullLast : kNullFirst);
-    if (is_descending) {
-      InvertBytes(out, start_pos, out->size() - start_pos);
+    // Not inverted: Key::Compare orders NULL against non-NULL purely by
+    // nulls-first/last, independent of the column direction.
+    if (!is_nulls_last) {
+      out->push_back(kNullFirst);
+    } else {
+      out->push_back(is_descending ? kNullLastDescending : kNullLast);
     }
     return;
   }
@@ -121,13 +128,21 @@ void EncodeColumn(const googlesql::Value& value, bool is_descending,
       out->push_back(kDouble);
       double d = value.double_value();
       uint64_t bits;
-      std::memcpy(&bits, &d, sizeof(bits));
-      // If the sign bit is set (negative), flip all bits.
-      // Otherwise, flip only the sign bit.
-      if (bits & (1ULL << 63)) {
-        bits = ~bits;
+      if (std::isnan(d)) {
+        // Key::Compare (googlesql ordering) treats every NaN as equal and
+        // below every other double, so all NaNs share the lowest encoding;
+        // no non-NaN maps to 0 (-inf becomes 0x000FFFFFFFFFFFFF).
+        bits = 0;
       } else {
-        bits ^= (1ULL << 63);
+        if (d == 0.0) d = 0.0;  // -0.0 == 0.0 in Key::Compare: one encoding.
+        std::memcpy(&bits, &d, sizeof(bits));
+        // If the sign bit is set (negative), flip all bits.
+        // Otherwise, flip only the sign bit.
+        if (bits & (1ULL << 63)) {
+          bits = ~bits;
+        } else {
+          bits ^= (1ULL << 63);
+        }
       }
       AppendBigEndian64(out, bits);
       break;

@@ -17,8 +17,10 @@
 #include "backend/storage/persistent_storage.h"
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -222,6 +224,72 @@ TEST(PersistentStorageCodecTest, UuidValueAndKeyRoundTrip) {
   first_key.SetColumnDescending(0, true);
   second_key.SetColumnDescending(0, true);
   EXPECT_GT(EncodeKey(first_key), EncodeKey(second_key));
+}
+
+// EncodeKey must order keys exactly as Key::Compare does, since range reads
+// scan the encoded form.
+int Sign(int value) { return (value > 0) - (value < 0); }
+
+int EncodedCompare(const Key& a, const Key& b) {
+  return Sign(EncodeKey(a).compare(EncodeKey(b)));
+}
+
+TEST(PersistentStorageCodecTest, NullKeysOrderLikeKeyCompare) {
+  for (bool descending : {false, true}) {
+    for (bool nulls_last : {false, true}) {
+      // Bool tags are the extreme non-NULL tag bytes (0x01 ascending,
+      // 0xFE once inverted), so they sit right next to the NULL markers.
+      std::vector<Key> keys = {Key({googlesql::values::NullBool()}),
+                               Key({Bool(false)}), Key({Bool(true)})};
+      std::vector<Key> int_keys = {Key({googlesql::values::NullInt64()}),
+                                   Key({Int64(-5)}), Key({Int64(7)})};
+      keys.insert(keys.end(), int_keys.begin(), int_keys.end());
+      for (Key& key : keys) {
+        key.SetColumnDescending(0, descending);
+        key.SetColumnNullsLast(0, nulls_last);
+      }
+      for (size_t i = 0; i < keys.size(); ++i) {
+        for (size_t j = 0; j < keys.size(); ++j) {
+          if (keys[i].ColumnValue(0).type() !=
+              keys[j].ColumnValue(0).type()) {
+            continue;
+          }
+          EXPECT_EQ(EncodedCompare(keys[i], keys[j]),
+                    Sign(keys[i].Compare(keys[j])))
+              << keys[i].DebugString() << " vs " << keys[j].DebugString()
+              << " descending=" << descending
+              << " nulls_last=" << nulls_last;
+        }
+      }
+    }
+  }
+}
+
+TEST(PersistentStorageCodecTest, DoubleKeysOrderLikeKeyCompare) {
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double inf = std::numeric_limits<double>::infinity();
+  const std::vector<double> doubles = {-nan, nan, -inf,  -1.5, -0.0, 0.0,
+                                       2.5,  inf, std::numeric_limits<double>::max(),
+                                       std::numeric_limits<double>::lowest()};
+  for (bool descending : {false, true}) {
+    std::vector<Key> keys;
+    for (double d : doubles) {
+      keys.push_back(Key({Double(d)}));
+      keys.back().SetColumnDescending(0, descending);
+    }
+    for (const Key& a : keys) {
+      for (const Key& b : keys) {
+        EXPECT_EQ(EncodedCompare(a, b), Sign(a.Compare(b)))
+            << a.DebugString() << " vs " << b.DebugString()
+            << " descending=" << descending;
+      }
+    }
+  }
+  // One row per logical key: -0.0 and 0.0, and every NaN, encode alike.
+  EXPECT_EQ(EncodeKey(Key({Double(-0.0)})), EncodeKey(Key({Double(0.0)})));
+  EXPECT_EQ(EncodeKey(Key({Double(nan)})), EncodeKey(Key({Double(-nan)})));
+  EXPECT_EQ(EncodeKey(Key({Double(nan)})),
+            EncodeKey(Key({Double(std::numeric_limits<double>::signaling_NaN())})));
 }
 
 TEST(PersistentStorageCreateTest, CheckpointIsFrozenPointInTimeCopy) {
@@ -1074,21 +1142,36 @@ TEST_F(PersistentStorageTest,
   EXPECT_THAT(values, testing::ElementsAre(String("kept")));
 }
 
-TEST_F(PersistentStorageTest, ApplyRowOps_RepeatedRowAppliesInOrder) {
-  // A delete after a write of the same row must see that write, so this
-  // group is applied one op at a time.
+TEST_F(PersistentStorageTest, ApplyRowOps_RepeatedRowIsRejected) {
+  // A later op on the same row could not see the earlier one inside a single
+  // batch, so the group is refused outright instead of applied non-atomically.
   const absl::Time t0 = absl::Now();
-  GOOGLESQL_ASSERT_OK(storage_->ApplyRowOps(
-      t0, {StorageRowOp{.table_id = kTableId0,
-                        .key = Key({Int64(1)}),
-                        .column_ids = {kColumnID},
-                        .values = {String("gone")}},
-           StorageRowOp{.table_id = kTableId0, .key = Key({Int64(1)}),
-                        .is_delete = true}}));
+  EXPECT_THAT(storage_->ApplyRowOps(
+                  t0, {StorageRowOp{.table_id = kTableId0,
+                                    .key = Key({Int64(1)}),
+                                    .column_ids = {kColumnID},
+                                    .values = {String("gone")}},
+                       StorageRowOp{.table_id = kTableId0,
+                                    .key = Key({Int64(1)}),
+                                    .is_delete = true}}),
+              googlesql_base::testing::StatusIs(absl::StatusCode::kInternal));
   std::vector<googlesql::Value> values;
   EXPECT_THAT(storage_->Lookup(t0, kTableId0, Key({Int64(1)}), {kColumnID},
                                &values),
               googlesql_base::testing::StatusIs(absl::StatusCode::kNotFound));
+  // The same row in two tables is distinct and still applies as a unit.
+  GOOGLESQL_ASSERT_OK(storage_->ApplyRowOps(
+      t0, {StorageRowOp{.table_id = kTableId0,
+                        .key = Key({Int64(1)}),
+                        .column_ids = {kColumnID},
+                        .values = {String("zero")}},
+           StorageRowOp{.table_id = kTableId1,
+                        .key = Key({Int64(1)}),
+                        .column_ids = {kColumnID},
+                        .values = {String("one")}}}));
+  GOOGLESQL_ASSERT_OK(
+      storage_->Lookup(t0, kTableId1, Key({Int64(1)}), {kColumnID}, &values));
+  EXPECT_THAT(values, testing::ElementsAre(String("one")));
 }
 
 TEST_F(PersistentStorageTest, WriteQueue_Shutdown) {

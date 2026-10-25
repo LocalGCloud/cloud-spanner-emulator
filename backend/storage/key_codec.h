@@ -31,18 +31,19 @@ namespace backend {
 // NULL ordering (nulls-first vs nulls-last).
 //
 // Encoding format per column:
-//   NULL:      0x00 (nulls-first) or 0xFE (nulls-last)
+//   NULL:      0x00 (nulls-first), 0xFE (nulls-last, ascending column) or
+//              0xFF (nulls-last, descending column); never inverted
 //   BOOL:      0x01 (false) or 0x02 (true)
 //   INT64:     0x03 + 8 bytes big-endian with sign bit flipped
-//   DOUBLE:    0x04 + 8 bytes IEEE 754 with sign manipulation
+//   DOUBLE:    0x04 + 8 bytes IEEE 754 with sign manipulation; -0.0 encodes
+//              as 0.0 and every NaN encodes as the lowest value
 //   STRING:    0x05 + byte-stuffed UTF-8 with 0x00 0x00 terminator
 //   BYTES:     0x06 + byte-stuffed bytes with 0x00 0x00 terminator
 //   TIMESTAMP: 0x07 + 8 bytes seconds + 4 bytes nanos (big-endian)
 //   DATE:      0x08 + 4 bytes big-endian with sign bit flipped
 //   NUMERIC:   0x09 + serialized numeric bytes + 0x00 terminator
-//   Infinity:  0xFF
 //
-// For descending columns, all bytes are bitwise-inverted.
+// For descending columns, all bytes of a non-NULL value are bitwise-inverted.
 std::string EncodeKey(const Key& key);
 
 // Encodes a Key that represents a prefix limit. The encoded form will sort

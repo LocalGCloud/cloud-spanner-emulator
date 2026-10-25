@@ -231,8 +231,9 @@ class PersistentStorage : public Storage {
   // Removes old versions of a cell that are past the retention period.
   // Mirrors InMemoryStorage::RemoveExpiredVersions behavior: keeps the most
   // recent version within the retention window, deletes everything older.
-  void RemoveExpiredVersions(const std::string& cell_prefix,
-                             absl::Time timestamp, leveldb::WriteBatch* batch);
+  // Returns how many deletes were added to the batch.
+  int RemoveExpiredVersions(const std::string& cell_prefix,
+                            absl::Time timestamp, leveldb::WriteBatch* batch);
 
   mutable absl::Mutex mu_;
   std::unique_ptr<leveldb::DB> db_;
