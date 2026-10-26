@@ -744,7 +744,9 @@ absl::Status DropUnavailableDatabase(RequestContext* ctx,
   GOOGLESQL_RETURN_IF_ERROR(
       ctx->env()->database_manager()->DeleteDatabase(database_uri));
   ctx->env()->RemoveIamPolicies(database_uri);
-  return absl::OkStatus();
+  GOOGLESQL_RETURN_IF_ERROR(
+      ctx->env()->backup_catalog()->DeleteOperations(database_uri));
+  return ctx->env()->operation_manager()->DeleteOperations(database_uri);
 }
 
 absl::Status DropDatabase(RequestContext* ctx,
@@ -848,7 +850,9 @@ absl::Status DropDatabase(RequestContext* ctx,
 
   // Clean up the operations that tracked the creation and schema updates of
   // the database, otherwise they would be retained for the lifetime of the
-  // emulator.
+  // emulator, and restored from --data_dir after a restart.
+  GOOGLESQL_RETURN_IF_ERROR(
+      ctx->env()->backup_catalog()->DeleteOperations(request->database()));
   return ctx->env()->operation_manager()->DeleteOperations(request->database());
 }
 REGISTER_GRPC_HANDLER(DatabaseAdmin, DropDatabase);

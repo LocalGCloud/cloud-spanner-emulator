@@ -710,6 +710,7 @@ void MetadataStore::RemoveInstance(const std::string& name) {
       ++operation;
     }
   }
+  RemovePendingOperationsUnderLocked(name);
   for (auto partition = instance_partitions_.begin();
        partition != instance_partitions_.end();) {
     if (partition->first.rfind(nested_prefix, 0) == 0) {
@@ -760,6 +761,7 @@ void MetadataStore::RemoveDatabase(const std::string& instance_name,
     }
   }
   pending_ddl_operations_.erase(database_resource);
+  RemovePendingOperationsUnderLocked(database_resource);
 }
 
 void MetadataStore::UpdateDdl(
@@ -882,6 +884,7 @@ void MetadataStore::RemoveInstancePartition(const std::string& name) {
       ++policy;
     }
   }
+  RemovePendingOperationsUnderLocked(name);
 }
 
 std::map<std::string, instance_api::InstancePartition>
@@ -899,6 +902,16 @@ void MetadataStore::SetPendingOperation(
 void MetadataStore::RemovePendingOperation(const std::string& name) {
   absl::MutexLock lock(&mu_);
   pending_operations_.erase(name);
+}
+
+void MetadataStore::RemovePendingOperationsUnderLocked(
+    const std::string& resource_uri) {
+  const std::string nested_prefix = resource_uri + "/";
+  for (auto operation = pending_operations_.lower_bound(nested_prefix);
+       operation != pending_operations_.end() &&
+       operation->first.rfind(nested_prefix, 0) == 0;) {
+    operation = pending_operations_.erase(operation);
+  }
 }
 
 std::map<std::string, ::google::longrunning::Operation>

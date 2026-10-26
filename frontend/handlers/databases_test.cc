@@ -47,6 +47,8 @@
 #include "common/limits.h"
 #include "frontend/collections/database_manager.h"
 #include "frontend/common/uris.h"
+#include "frontend/persistence/backup_catalog.h"
+#include "frontend/persistence/metadata_store.h"
 #include "gmock/gmock.h"
 #include "google/protobuf/any.pb.h"
 #include "google/protobuf/descriptor.pb.h"
@@ -314,6 +316,39 @@ class PersistentDatabaseDdlTest : public ::testing::Test {
     return response;
   }
 
+  // Names of the operations persisted under `resource_uri`, as a restart
+  // would restore them.
+  std::vector<std::string> PersistedOperationNames(
+      const std::string& resource_uri) {
+    std::vector<std::string> names;
+    BackupCatalog catalog(data_dir_.path());
+    EXPECT_TRUE(catalog.Load().ok());
+    for (const auto& operation : catalog.AllOperations()) {
+      if (absl::StartsWith(operation.name(), resource_uri + "/")) {
+        names.push_back(operation.name());
+      }
+    }
+    MetadataStore metadata(data_dir_.path());
+    EXPECT_TRUE(metadata.Load().ok());
+    for (const auto& [name, operation] : metadata.AllPendingOperations()) {
+      if (absl::StartsWith(name, resource_uri + "/")) names.push_back(name);
+    }
+    return names;
+  }
+
+  // Journals a terminal operation of `resource_uri` that has not been
+  // promoted to the backup catalog yet, as a crash between the two saves
+  // leaves it.
+  void JournalPendingOperation(const std::string& resource_uri) {
+    MetadataStore* metadata = env_.server()->env()->metadata_store();
+    ASSERT_NE(metadata, nullptr);
+    operations_api::Operation operation;
+    operation.set_name(MakeOperationUri(resource_uri, "_auto_pending"));
+    operation.set_done(true);
+    metadata->SetPendingOperation(operation);
+    GOOGLESQL_ASSERT_OK(metadata->Save());
+  }
+
   PersistentDatabaseDataDirectory data_dir_;
   test::TestEnv env_;
   const std::string project_name_ = "projects/ddl-persistence";
@@ -479,6 +514,44 @@ TEST_F(PersistentDatabaseDdlTest,
                       {{googlesql::values::Int64(1)}});
   GOOGLESQL_EXPECT_OK(transaction->Write(mutation));
   GOOGLESQL_EXPECT_OK(transaction->Commit());
+}
+
+TEST_F(PersistentDatabaseDdlTest, DropDatabaseDeletesPersistedOperations) {
+  JournalPendingOperation(database_name_);
+  ASSERT_EQ(PersistedOperationNames(database_name_).size(), 2);
+  const std::vector<std::string> instance_operations =
+      PersistedOperationNames(instance_name_ + "/operations");
+
+  ASSERT_TRUE(DropDatabase().ok());
+
+  EXPECT_THAT(PersistedOperationNames(database_name_), testing::IsEmpty());
+  EXPECT_THAT(PersistedOperationNames(instance_name_ + "/operations"),
+              testing::ElementsAreArray(instance_operations));
+}
+
+TEST_F(PersistentDatabaseDdlTest,
+       DropUnavailableDatabaseDeletesPersistedOperations) {
+  ASSERT_THAT(PersistedOperationNames(database_name_), testing::SizeIs(1));
+  MakeDatabaseUnavailable();
+
+  ASSERT_TRUE(DropDatabase().ok());
+
+  EXPECT_THAT(PersistedOperationNames(database_name_), testing::IsEmpty());
+}
+
+TEST_F(PersistentDatabaseDdlTest, DeleteInstanceDeletesPersistedOperations) {
+  JournalPendingOperation(instance_name_);
+  ASSERT_THAT(PersistedOperationNames(instance_name_), testing::SizeIs(3));
+
+  instance_api::DeleteInstanceRequest request;
+  request.set_name(instance_name_);
+  protobuf_api::Empty response;
+  grpc::ClientContext context;
+  grpc::Status status = env_.instance_admin_client()->DeleteInstance(
+      &context, request, &response);
+  ASSERT_TRUE(status.ok()) << status.error_message();
+
+  EXPECT_THAT(PersistedOperationNames(instance_name_), testing::IsEmpty());
 }
 
 TEST_F(PersistentDatabaseDdlTest, DropUnavailableDatabaseKeepsDropProtection) {

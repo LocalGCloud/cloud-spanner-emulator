@@ -797,6 +797,35 @@ absl::Status BackupCatalog::DeleteOperation(
   return status;
 }
 
+absl::Status BackupCatalog::DeleteOperations(
+    const std::string& resource_uri) {
+  absl::MutexLock lock(mu_);
+  const std::string nested_prefix = resource_uri + "/";
+  std::map<std::string, google::longrunning::Operation> removed_operations;
+  for (auto it = operations_.lower_bound(nested_prefix);
+       it != operations_.end() && absl::StartsWith(it->first, nested_prefix);) {
+    removed_operations.insert(*it);
+    it = operations_.erase(it);
+  }
+  std::map<std::string, std::string> affected_backups;
+  for (auto& [name, entry] : backups_) {
+    if (removed_operations.contains(entry.operation_name)) {
+      affected_backups.emplace(name, entry.operation_name);
+      entry.operation_name.clear();
+    }
+  }
+  if (removed_operations.empty()) return absl::OkStatus();
+
+  absl::Status status = SaveLocked();
+  if (!status.ok()) {
+    operations_.merge(removed_operations);
+    for (const auto& [name, operation_name] : affected_backups) {
+      backups_.at(name).operation_name = operation_name;
+    }
+  }
+  return status;
+}
+
 absl::Status BackupCatalog::CreateBackupSchedule(
     database_api::BackupSchedule schedule, int64_t next_due_seconds) {
   const std::string name = schedule.name();

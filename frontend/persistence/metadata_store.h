@@ -114,6 +114,8 @@ class MetadataStore {
       ABSL_LOCKS_EXCLUDED(mu_);
   void UpdateInstanceNodeCount(const std::string& name, int32_t node_count)
       ABSL_LOCKS_EXCLUDED(mu_);
+  // Removing an instance, database or instance partition also drops its
+  // nested IAM policies and journaled operations.
   void RemoveInstance(const std::string& name) ABSL_LOCKS_EXCLUDED(mu_);
 
   // Database operations.
@@ -209,6 +211,9 @@ class MetadataStore {
   bool has_metadata() const ABSL_LOCKS_EXCLUDED(mu_);
 
  private:
+  void RemovePendingOperationsUnderLocked(const std::string& resource_uri)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mu_);
+
   std::string metadata_path_;
   std::function<absl::Status()> save_hook_for_testing_ ABSL_GUARDED_BY(mu_);
   mutable absl::Mutex mu_;

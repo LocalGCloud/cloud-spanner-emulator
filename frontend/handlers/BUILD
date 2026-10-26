@@ -253,6 +253,8 @@ cc_test(
         "//common:limits",
         "//frontend/collections:database_manager",
         "//frontend/common:uris",
+        "//frontend/persistence:backup_catalog",
+        "//frontend/persistence:metadata_store",
         "//tests/common:proto_matchers",
         "//tests/common:scoped_feature_flags_setter",
         "//tests/common:test_env",

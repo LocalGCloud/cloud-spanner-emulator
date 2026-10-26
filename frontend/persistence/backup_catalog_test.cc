@@ -23,6 +23,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
@@ -437,6 +438,38 @@ TEST(BackupCatalogTest, PersistsStandaloneTerminalOperation) {
     EXPECT_THAT(empty.Load(), IsOk());
     EXPECT_TRUE(empty.AllOperations().empty());
   }
+  std::filesystem::remove_all(directory);
+}
+
+TEST(BackupCatalogTest, DeletesOperationsNestedUnderResource) {
+  const std::string directory = TemporaryCatalogDirectory();
+  const std::string database = "projects/p/instances/i/databases/d";
+  auto terminal_operation = [](const std::string& name) {
+    operations_api::Operation operation;
+    operation.set_name(name);
+    operation.set_done(true);
+    return operation;
+  };
+  {
+    BackupCatalog catalog(directory);
+    for (const std::string& name :
+         {database + "/operations/a", database + "/operations/b",
+          database + "2/operations/c",
+          std::string("projects/p/instances/i/operations/d")}) {
+      EXPECT_THAT(catalog.SaveOperation(terminal_operation(name)), IsOk());
+    }
+    EXPECT_THAT(catalog.DeleteOperations(database), IsOk());
+    EXPECT_THAT(catalog.DeleteOperations(database), IsOk());
+  }
+  BackupCatalog restored(directory);
+  EXPECT_THAT(restored.Load(), IsOk());
+  std::vector<std::string> names;
+  for (const auto& operation : restored.AllOperations()) {
+    names.push_back(operation.name());
+  }
+  EXPECT_THAT(names, testing::UnorderedElementsAre(
+                         database + "2/operations/c",
+                         "projects/p/instances/i/operations/d"));
   std::filesystem::remove_all(directory);
 }
 

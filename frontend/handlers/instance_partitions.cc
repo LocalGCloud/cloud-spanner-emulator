@@ -491,6 +491,7 @@ absl::Status DeleteInstancePartition(
     instance_api::InstancePartition previous;
     partition->ToProto(&previous);
     const auto previous_policy = metadata->GetIamPolicy(request->name());
+    const auto previous_pending_operations = metadata->AllPendingOperations();
     metadata->RemoveInstancePartition(request->name());
     absl::Status status = metadata->Save();
     if (!status.ok()) {
@@ -498,12 +499,17 @@ absl::Status DeleteInstancePartition(
       if (previous_policy.has_value()) {
         metadata->SetIamPolicy(request->name(), *previous_policy);
       }
+      for (const auto& [name, operation] : previous_pending_operations) {
+        metadata->SetPendingOperation(operation);
+      }
       return status;
     }
   }
   ctx->env()->instance_partition_manager()->DeleteInstancePartition(
       request->name());
   ctx->env()->RemoveIamPolicies(request->name());
+  GOOGLESQL_RETURN_IF_ERROR(
+      ctx->env()->backup_catalog()->DeleteOperations(request->name()));
   return ctx->env()->operation_manager()->DeleteOperations(request->name());
 }
 REGISTER_GRPC_HANDLER(InstanceAdmin, DeleteInstancePartition);

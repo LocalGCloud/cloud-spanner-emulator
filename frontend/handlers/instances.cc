@@ -593,12 +593,17 @@ absl::Status DeleteInstance(RequestContext* ctx,
           "Database has drop protection enabled: ", database->database_uri()));
     }
   }
+  // Includes persisted databases that failed to load, which the database
+  // manager does not list.
+  std::vector<std::string> metadata_database_names;
   MetadataStore* metadata = ctx->env()->metadata_store();
   if (metadata != nullptr) {
     const auto instances = metadata->instances();
     if (auto instance = instances.find(request->name());
         instance != instances.end()) {
       for (const auto& [database_id, database] : instance->second.databases) {
+        metadata_database_names.push_back(
+            MakeDatabaseUri(request->name(), database_id));
         if (database.enable_drop_protection) {
           return absl::FailedPreconditionError(absl::StrCat(
               "Database has drop protection enabled: ", request->name(),
@@ -700,9 +705,18 @@ absl::Status DeleteInstance(RequestContext* ctx,
         partition->partition_uri()));
   }
 
-  // Clean up the instance and the operations that tracked its creation.
+  for (const std::string& database_name : metadata_database_names) {
+    GOOGLESQL_RETURN_IF_ERROR(
+        ctx->env()->operation_manager()->DeleteOperations(database_name));
+  }
+
+  // Clean up the instance and the operations that tracked its creation. The
+  // persisted operations of the instance and its databases and partitions
+  // all live under the instance name.
   ctx->env()->instance_manager()->DeleteInstance(request->name());
   ctx->env()->RemoveIamPolicies(request->name());
+  GOOGLESQL_RETURN_IF_ERROR(
+      ctx->env()->backup_catalog()->DeleteOperations(request->name()));
   GOOGLESQL_RETURN_IF_ERROR(
       ctx->env()->operation_manager()->DeleteOperations(request->name()));
 

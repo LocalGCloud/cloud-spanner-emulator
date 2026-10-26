@@ -138,6 +138,10 @@ class BackupCatalog {
       ABSL_LOCKS_EXCLUDED(mu_);
   absl::Status DeleteOperation(const std::string& operation_name)
       ABSL_LOCKS_EXCLUDED(mu_);
+  // Deletes the operations of a deleted resource and of everything nested
+  // under it, so they are not restored at the next startup.
+  absl::Status DeleteOperations(const std::string& resource_uri)
+      ABSL_LOCKS_EXCLUDED(mu_);
   absl::Status UpdateBackup(const database_api::Backup& backup)
       ABSL_LOCKS_EXCLUDED(mu_);
   // Deletes a backup. In an incremental chain, the next younger backup takes
