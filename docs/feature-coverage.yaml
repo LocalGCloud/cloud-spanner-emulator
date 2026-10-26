@@ -4479,7 +4479,7 @@
         ]
       },
       "verification": "tested",
-      "notes": "CREATE/ALTER/DROP QUEUE in both dialects (upstream v1.5.59), Send and Ack mutations, and the RECEIVE_<queue>, RENEWLEASE_<queue> and per-placement RECEIVE_<queue>_PLACEMENT_<placement> table functions. Leasing and batching are mocked: messages are not locked between RECEIVE calls, RENEWLEASE does not validate leases, max_batch_size is a per-scan row limit, priority and the per-placement filter are ignored. Change streams do not track queues. Fork: queue messages persist and dropped queues stay empty across --data_dir restarts, and queues take fine-grained access control (see security.fine_grained_access)."
+      "notes": "CREATE/ALTER/DROP QUEUE in both dialects (upstream v1.5.59), Send and Ack mutations, and the RECEIVE_<queue>, RENEWLEASE_<queue> and per-placement RECEIVE_<queue>_PLACEMENT_<placement> table functions. Leasing and batching are mocked: messages are not locked between RECEIVE calls, RENEWLEASE does not validate leases, max_batch_size is a per-scan row limit, priority and the per-placement filter are ignored. The disable_send and disable_delivery options are accepted but have no effect, RECEIVE runs in stale reads, and queue limits are not enforced. Change streams do not track queues. Follow-up designs: docs/plans/2026-10-25-queue-follow-ups.md. Fork: queue messages persist and dropped queues stay empty across --data_dir restarts, and queues take fine-grained access control (see security.fine_grained_access)."
     }
   ],
   "rpc_surface": [

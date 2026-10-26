@@ -11,8 +11,10 @@ Merged upstream v1.5.59 (`d357ec1d`) with a merge commit, then fixed what the
 merge exposed. Evidence: native macOS runs of
 `//tests/conformance/endpoints:emulator_conformance_test`, `//frontend/...`,
 `//backend/query/...`, `//backend/database/...`, `//backend/transaction/...`,
-the schema updater, parser and PostgreSQL DDL tests. No Docker image was
-built or qualified for this change.
+the schema updater, parser and PostgreSQL DDL tests. The Linux image was
+built with `./build.sh --run-tests` (`database_manager_test` passed in the
+container) and passed a queue restart smoke test with `--data_dir`; it wasn't
+qualified for release.
 
 ### From upstream
 - Queues in both dialects: `CREATE`, `ALTER` and `DROP QUEUE`, `Send` and
@@ -51,6 +53,15 @@ built or qualified for this change.
   (`schema_updater_tests/queue.cc`).
 - Queue privileges, including per-placement receive
   (`fine_grained_access_control.cc`).
+
+### Documented
+- Queue behavior that still differs from production, with the production
+  reference and a fix design for each item:
+  [queue follow-ups](plans/2026-10-25-queue-follow-ups.md). New
+  [known gaps](known-gaps.md#schema-and-ddl): `disable_send` and
+  `disable_delivery` have no effect, `RECEIVE_<queue>` runs in stale reads,
+  lease tokens repeat across calls, `RENEWLEASE_<queue>` fails on an empty
+  token, and queue limits aren't enforced.
 
 ## [2026-10-20] Documentation reconciliation and emulator comparison
 
