@@ -111,7 +111,7 @@ TEST_P(PlacementTest, CreatePlacementAndPlacementTable) {
                         R"(
                           CREATE TABLE singers (
                             singerid bigint PRIMARY KEY,
-                            location varchar(1024) NOT NULL PLACEMENT KEY
+                            location varchar NOT NULL PLACEMENT KEY
                           )
                         )",
                     },
@@ -219,6 +219,25 @@ TEST_P(PlacementTest, AlterPlacementOnlyChangesNamedOptions) {
   options = placement->options();
   ASSERT_EQ(options.size(), 1);
   EXPECT_EQ(options[0].option_name(), "instance_partition");
+}
+
+TEST_P(PlacementTest, PostgreSQLAlterPlacementOnlyChangesNamedOptions) {
+  if (GetParam() != POSTGRESQL) GTEST_SKIP();
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      auto schema,
+      CreateSchema(
+          {
+              R"(CREATE PLACEMENT europe WITH (instance_partition = 'eu', default_leader = 'europe-west1'))",
+              R"(ALTER PLACEMENT europe SET (default_leader = 'europe-west4'))",
+              R"(ALTER PLACEMENT IF EXISTS missing SET (default_leader = 'us-east1'))",
+          },
+          /*proto_descriptor_bytes=*/"", POSTGRESQL,
+          /*use_gsql_to_pg_translation=*/false));
+  const Placement* placement = schema->FindPlacement("europe");
+  ASSERT_NE(placement, nullptr);
+  EXPECT_EQ(placement->InstancePartition(), "eu");
+  EXPECT_EQ(placement->DefaultLeader(), "europe-west4");
+  EXPECT_EQ(schema->FindPlacement("missing"), nullptr);
 }
 
 TEST_P(PlacementTest, PlacementKeyMustBeNotNullString) {

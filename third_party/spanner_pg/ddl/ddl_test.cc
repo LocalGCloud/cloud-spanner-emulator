@@ -815,7 +815,7 @@ TEST_F(DdlTest, CreateVectorIndexUsingScann) {
   google::spanner::emulator::backend::ddl::CreateVectorIndex actual =
       statements.statement(0).create_vector_index();
   // The key order depends on the NULLS ordering options.
-  actual.mutable_key()->clear_order();
+  for (auto& key : *actual.mutable_key()) key.clear_order();
   EXPECT_EQ(actual.DebugString(), expected.DebugString());
 }
 
@@ -1634,7 +1634,9 @@ TEST_F(DdlTest, AlterTableIfExistsDisabled) {
 absl::StatusOr<google::spanner::emulator::backend::ddl::DDLStatementList>
 TranslatePlacementDdl(DdlTestHelper& helper, const std::string& input,
                       const TranslationOptions& options = {
-                          .enable_if_not_exists = true}) {
+                          .enable_if_not_exists = true,
+                          .enable_data_placement = true,
+                          .enable_per_placement_routing_metadata = true}) {
   interfaces::ParserBatchOutput parsed_statements = helper.Parser()->ParseBatch(
       interfaces::ParserParamsBuilder(input).Build());
   if (!parsed_statements.global_status().ok()) {
@@ -1685,17 +1687,17 @@ TEST_F(DdlTest, CreatePlacementIfNotExistsWithDefaultReadLeaseRegions) {
 }
 
 TEST_F(DdlTest, CreatePlacementRequiresInstancePartition) {
+  // The WITH clause is mandatory in the grammar.
   EXPECT_THAT(TranslatePlacementDdl(base_helper_, "CREATE PLACEMENT europe"),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       "CREATE PLACEMENT statements require option "
-                       "`instance_partition` to be set"));
+                       testing::HasSubstr("syntax error")));
   EXPECT_THAT(
       TranslatePlacementDdl(
           base_helper_,
           "CREATE PLACEMENT europe WITH (default_leader = 'us-west1')"),
       StatusIs(absl::StatusCode::kInvalidArgument,
-               "CREATE PLACEMENT statements require option "
-               "`instance_partition` to be set"));
+               "<CREATE PLACEMENT> statements require option "
+               "`instance_partition` to be set."));
   EXPECT_THAT(TranslatePlacementDdl(
                   base_helper_,
                   "CREATE PLACEMENT europe WITH (instance_partition = NULL)"),
@@ -1705,8 +1707,8 @@ TEST_F(DdlTest, CreatePlacementRequiresInstancePartition) {
                   base_helper_,
                   "CREATE PLACEMENT europe WITH (instance_partition = '')"),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       "Empty string is an invalid value for "
-                       "instance_partition."));
+                       testing::HasSubstr("Empty string is an invalid value "
+                                          "for instance_partition.")));
 }
 
 TEST_F(DdlTest, CreatePlacementInvalidOptions) {
@@ -1714,19 +1716,22 @@ TEST_F(DdlTest, CreatePlacementInvalidOptions) {
                                     "CREATE PLACEMENT europe WITH "
                                     "(instance_partition = 'p', foo = 'bar')"),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       "Option: foo is unknown."));
+                       "Invalid placement parameter 'foo' in <CREATE "
+                       "PLACEMENT> statement."));
   EXPECT_THAT(
       TranslatePlacementDdl(base_helper_,
                             "CREATE PLACEMENT europe WITH (instance_partition "
                             "= 'p', instance_partition = 'q')"),
       StatusIs(absl::StatusCode::kInvalidArgument,
-               "Duplicate option: instance_partition"));
+               "Contains duplicate placement option 'instance_partition' in "
+               "<CREATE PLACEMENT> statement."));
   EXPECT_THAT(TranslatePlacementDdl(
                   base_helper_,
                   "CREATE PLACEMENT europe WITH (instance_partition = 1)"),
               StatusIs(absl::StatusCode::kInvalidArgument,
-                       testing::HasSubstr("Unexpected value for option: "
-                                          "instance_partition")));
+                       "Failed to provide valid option value for "
+                       "'instance_partition' in <CREATE PLACEMENT> "
+                       "statement."));
 }
 
 TEST_F(DdlTest, DropPlacement) {
@@ -1757,7 +1762,7 @@ TEST_F(DdlTest, PlacementKeyColumn) {
           base_helper_,
           "CREATE TABLE singers (singerid bigint PRIMARY KEY, "
           "singername varchar(1024), "
-          "location varchar(1024) NOT NULL PLACEMENT KEY)"));
+          "location varchar NOT NULL PLACEMENT KEY)"));
   ASSERT_THAT(statements.statement(), SizeIs(1));
   const google::spanner::emulator::backend::ddl::CreateTable& table =
       statements.statement(0).create_table();
@@ -1819,7 +1824,8 @@ TEST_F(DdlTest, PerPlacementRoutingMetadataDatabaseOption) {
   const auto& options =
       statements.statement(0).alter_database().set_options().options();
   ASSERT_THAT(options, SizeIs(1));
-  EXPECT_EQ(options.Get(0).option_name(), "per_placement_routing_metadata");
+  EXPECT_EQ(options.Get(0).option_name(),
+            "spanner.internal.cloud_autogenerate_partitions");
   ASSERT_TRUE(options.Get(0).has_bool_value());
   EXPECT_TRUE(options.Get(0).bool_value());
 
@@ -1852,7 +1858,8 @@ TEST_F(DdlTest, PerPlacementRoutingMetadataDatabaseOption) {
                             "ALTER DATABASE db SET "
                             "spanner.per_placement_routing_metadata = 'maybe'"),
       StatusIs(absl::StatusCode::kFailedPrecondition,
-               testing::HasSubstr("Expected a boolean.")));
+               testing::HasSubstr("Unsupported option value for "
+                                  "<spanner.per_placement_routing_metadata>")));
 }
 
 TEST_F(DdlTest, DisablePlacements) {
@@ -1931,7 +1938,7 @@ TEST_F(DdlTest, PrintPlacementStatements) {
             db_name: "db"
             set_options {
               options {
-                option_name: "per_placement_routing_metadata"
+                option_name: "spanner.internal.cloud_autogenerate_partitions"
                 bool_value: true
               }
             }
@@ -1945,10 +1952,10 @@ TEST_F(DdlTest, PrintPlacementStatements) {
   EXPECT_THAT(
       printed,
       ElementsAre(
-          "CREATE PLACEMENT europe WITH (instance_partition = "
+          "CREATE PLACEMENT europe\nWITH (instance_partition = "
           "'europe-partition', default_leader = 'us-west1', "
-          "read_lease_regions = DEFAULT)",
-          "CREATE PLACEMENT IF NOT EXISTS \"Asia\" WITH (instance_partition = "
+          "read_lease_regions = NULL)",
+          "CREATE PLACEMENT IF NOT EXISTS \"Asia\"\nWITH (instance_partition = "
           "'it''s')",
           "DROP PLACEMENT europe", "DROP PLACEMENT IF EXISTS \"Asia\"",
           "CREATE TABLE singers (\n"
@@ -1968,7 +1975,7 @@ TEST_F(DdlTest, PlacementStatementsRoundTrip) {
       "'asia-partition', read_lease_regions = DEFAULT)",
       "DROP PLACEMENT IF EXISTS europe",
       "CREATE TABLE singers (singerid bigint PRIMARY KEY, location "
-      "varchar(1024) NOT NULL PLACEMENT KEY)",
+      "varchar NOT NULL PLACEMENT KEY)",
       "ALTER DATABASE db SET spanner.per_placement_routing_metadata = false",
   };
   for (const std::string& input : inputs) {

@@ -2040,17 +2040,17 @@ TEST_F(SchemaTest, PostgreSQLPrintDDLStatementsTestPlacements) {
               "CREATE PLACEMENT europe WITH (instance_partition = "
               "'europe-partition', default_leader = 'us-west1')",
               "CREATE TABLE singers (singerid bigint PRIMARY KEY, location "
-              "varchar(1024) NOT NULL PLACEMENT KEY)",
+              "varchar NOT NULL PLACEMENT KEY)",
           },
           type_factory_.get(), /*proto_descriptor_bytes=*/"",
           database_api::DatabaseDialect::POSTGRESQL));
 
   const std::vector<std::string> expected = {
-      "CREATE PLACEMENT europe WITH (instance_partition = "
+      "CREATE PLACEMENT europe\nWITH (instance_partition = "
       "'europe-partition', default_leader = 'us-west1')",
       R"(CREATE TABLE singers (
   singerid bigint NOT NULL,
-  location character varying(1024) NOT NULL PLACEMENT KEY,
+  location character varying NOT NULL PLACEMENT KEY,
   PRIMARY KEY(singerid)
 ))"};
   EXPECT_THAT(PrintDDLStatements(schema.get()),

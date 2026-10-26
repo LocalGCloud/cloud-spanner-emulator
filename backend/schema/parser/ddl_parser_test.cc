@@ -4416,7 +4416,7 @@ TEST(CreatePlacement, CanParsePerPlacementRoutingMetadataOption) {
       ParseDDLStatement(
           R"sql(ALTER DATABASE db SET OPTIONS (per_placement_routing_metadata = 'yes'))sql"),
       StatusIs(absl::StatusCode::kInvalidArgument,
-               HasSubstr("Supported option values are booleans and NULL")));
+               HasSubstr("Supported option values are bool")));
 }
 
 TEST(CreatePlacement, CanParseAlterColumnWithPlacementKey) {

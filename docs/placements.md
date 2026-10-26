@@ -27,7 +27,7 @@ CREATE TABLE Singers (
 CREATE PLACEMENT europe WITH (instance_partition = 'eu-partition');
 CREATE TABLE singers (
   singerid bigint PRIMARY KEY,
-  location varchar(1024) NOT NULL PLACEMENT KEY
+  location varchar NOT NULL PLACEMENT KEY
 );
 ```
 

@@ -4477,7 +4477,12 @@ absl::Status PostgreSQLToSpannerDDLTranslatorImpl::PopulatePlacementOptions(
       std::string value = arg_value->sval;
       google::spanner::emulator::backend::ddl::SetOption* option_out = param_defs_out->Add();
       option_out->set_option_name(def_elem->defname);
-      if (absl::AsciiStrToLower(value) == "null") {
+      // SPANGRES BEGIN
+      // DEFAULT resets the option like NULL; without this it would be stored
+      // as the literal string "default".
+      const std::string lower_value = absl::AsciiStrToLower(value);
+      if (lower_value == "null" || lower_value == "default") {
+      // SPANGRES END
         if (def_elem->defname ==
             internal::PostgreSQLConstants::
                 kDataPlacementInstancePartitionOptionName) {
