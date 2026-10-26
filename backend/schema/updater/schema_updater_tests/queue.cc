@@ -365,6 +365,66 @@ TEST_P(QueueSchemaUpdaterTest, QueueBackingTable) {
   EXPECT_NE(schema->FindTable("myqueue"), nullptr);
 }
 
+TEST_P(QueueSchemaUpdaterTest, ChangeStreamForAllDoesNotTrackQueues) {
+  if (GetParam() == POSTGRESQL) {
+    GTEST_SKIP() << "Queues are not supported in PostgreSQL";
+  }
+
+  // Both a stream created before the queue and one created after it skip
+  // the queue's backing table.
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(std::unique_ptr<const Schema> schema, CreateSchema({
+                                                         R"(
+      CREATE TABLE T (
+        k INT64 NOT NULL,
+        v STRING(MAX)
+      ) PRIMARY KEY (k)
+    )",
+                                                         "CREATE CHANGE STREAM Before FOR ALL",
+                                                         R"(
+      CREATE QUEUE myqueue (
+        id INT64 NOT NULL,
+        Payload BYTES(MAX) NOT NULL
+      ) PRIMARY KEY (id)
+    )",
+                                                         "CREATE CHANGE STREAM After FOR ALL",
+                                                     }));
+  const Table* backing_table = schema->FindQueue("myqueue")->backing_table();
+  ASSERT_NE(backing_table, nullptr);
+  EXPECT_FALSE(backing_table->is_trackable_by_change_stream());
+  EXPECT_TRUE(backing_table->change_streams().empty());
+  EXPECT_EQ(backing_table->FindColumn("Payload")->change_streams().size(), 0);
+  EXPECT_EQ(schema->FindTable("T")->change_streams().size(), 2);
+
+  // ALTER ... SET FOR ALL re-registers every trackable table.
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      schema, UpdateSchema(schema.get(), {"ALTER CHANGE STREAM Before SET FOR T",
+                                          "ALTER CHANGE STREAM Before SET FOR ALL"}));
+  EXPECT_TRUE(
+      schema->FindQueue("myqueue")->backing_table()->change_streams().empty());
+}
+
+TEST_P(QueueSchemaUpdaterTest, ChangeStreamCannotTrackQueue) {
+  if (GetParam() == POSTGRESQL) {
+    GTEST_SKIP() << "Queues are not supported in PostgreSQL";
+  }
+
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(std::unique_ptr<const Schema> schema, CreateSchema({R"(
+      CREATE QUEUE myqueue (
+        id INT64 NOT NULL,
+        Payload BYTES(MAX) NOT NULL
+      ) PRIMARY KEY (id)
+    )"}));
+  for (const std::string statement :
+       {"CREATE CHANGE STREAM C FOR myqueue",
+        "CREATE CHANGE STREAM C FOR myqueue(Payload)"}) {
+    SCOPED_TRACE(statement);
+    EXPECT_THAT(UpdateSchema(schema.get(), {statement}),
+                StatusIs(error::
+                             UnsupportedTrackedObjectOrNonExistentTableInChangeStream(
+                                 "C", "myqueue")));
+  }
+}
+
 TEST_P(QueueSchemaUpdaterTest, DropNonExistentQueue_Fails) {
   GOOGLESQL_ASSERT_OK_AND_ASSIGN(std::unique_ptr<const Schema> schema, CreateSchema({R"(
       CREATE QUEUE myqueue (
