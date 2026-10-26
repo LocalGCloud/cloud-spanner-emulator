@@ -20,13 +20,17 @@
 #include <string>
 
 #include "absl/status/status.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "backend/schema/catalog/change_stream.h"
 #include "backend/schema/catalog/column.h"
+#include "backend/schema/catalog/queue.h"
 #include "backend/schema/catalog/role.h"
 #include "backend/schema/ddl/operations.pb.h"
 #include "backend/schema/graph/schema_graph_editor.h"
+#include "common/constants.h"
 #include "googlesql/base/status_macros.h"
 
 namespace google {
@@ -65,9 +69,33 @@ std::string PrivilegeObjectName(const Grants::Privilege& privilege) {
     return "";
   }
   if (privilege.object_type == ddl::PrivilegeTarget::TABLE_FUNCTION) {
+    if (!privilege.function_name.empty()) {
+      return privilege.function_name;
+    }
     return privilege.object->As<const ChangeStream>()->tvf_name();
   }
   return privilege.object->GetSchemaNameInfo()->name;
+}
+
+namespace {
+
+std::string QueueFunctionName(absl::string_view prefix, const Queue* queue,
+                              database_api::DatabaseDialect dialect) {
+  return dialect == database_api::DatabaseDialect::POSTGRESQL
+             ? absl::StrCat(absl::AsciiStrToLower(prefix), queue->Name())
+             : absl::StrCat(prefix, queue->Name());
+}
+
+}  // namespace
+
+std::string QueueReceiveFunctionName(const Queue* queue,
+                                     database_api::DatabaseDialect dialect) {
+  return QueueFunctionName(kQueueReceiverTvfPrefix, queue, dialect);
+}
+
+std::string QueueRenewLeaseFunctionName(const Queue* queue,
+                                        database_api::DatabaseDialect dialect) {
+  return QueueFunctionName(kQueueRenewLeaseTvfPrefix, queue, dialect);
 }
 
 absl::Status Grants::Validate(SchemaValidationContext* context) const {

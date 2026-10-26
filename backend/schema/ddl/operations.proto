@@ -902,6 +902,7 @@ message PrivilegeTarget {
     ROUTINE = 6;
     MODEL = 7;
     SCHEMA = 8;
+    QUEUE = 9;
   }
   optional Type type = 1;
   // The object names. For SCHEMA targets, the empty name is the default

@@ -63,6 +63,8 @@ class PrivilegeValidator : public googlesql::ResolvedASTVisitor {
       const googlesql::ResolvedUpdateStmt* node) override;
   absl::Status VisitResolvedDeleteStmt(
       const googlesql::ResolvedDeleteStmt* node) override;
+  absl::Status VisitResolvedTVFScan(
+      const googlesql::ResolvedTVFScan* node) override;
   absl::Status VisitResolvedModel(
       const googlesql::ResolvedModel* node) override;
   absl::Status VisitResolvedFunctionCall(

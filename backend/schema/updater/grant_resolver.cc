@@ -30,6 +30,7 @@
 #include "backend/schema/catalog/column.h"
 #include "backend/schema/catalog/model.h"
 #include "backend/schema/catalog/named_schema.h"
+#include "backend/schema/catalog/queue.h"
 #include "backend/schema/catalog/role.h"
 #include "backend/schema/catalog/sequence.h"
 #include "backend/schema/catalog/table.h"
@@ -55,6 +56,8 @@ std::string ObjectKind(ddl::PrivilegeTarget::Type type) {
       return "view";
     case ddl::PrivilegeTarget::CHANGE_STREAM:
       return "change stream";
+    case ddl::PrivilegeTarget::QUEUE:
+      return "queue";
     case ddl::PrivilegeTarget::SEQUENCE:
       return "sequence";
     case ddl::PrivilegeTarget::MODEL:
@@ -72,6 +75,7 @@ bool IsValidPrivilege(ddl::Privilege::Type privilege,
                       ddl::PrivilegeTarget::Type object_type) {
   switch (object_type) {
     case ddl::PrivilegeTarget::TABLE:
+    case ddl::PrivilegeTarget::QUEUE:
       return privilege == ddl::Privilege::SELECT ||
              privilege == ddl::Privilege::INSERT ||
              privilege == ddl::Privilege::UPDATE ||
@@ -160,12 +164,19 @@ absl::StatusOr<std::vector<Grants::Privilege>> GrantResolver::ResolvePrivileges(
           columns.push_back(column);
         }
       }
+      // A table function of a queue is named, since a queue has two.
+      const std::string function_name =
+          object.type == ddl::PrivilegeTarget::TABLE_FUNCTION &&
+                  object.node->As<const Queue>() != nullptr
+              ? object.name
+              : "";
       for (const Column* column : columns) {
         for (const std::string& grantee : grantee_names) {
           result.push_back({.type = privilege.type(),
                             .object_type = object.type,
                             .object = object.node,
                             .column = column,
+                            .function_name = function_name,
                             .grantee = grantee,
                             .grantee_role = schema_->FindRole(grantee)});
         }
@@ -225,15 +236,29 @@ absl::StatusOr<GrantResolver::Object> GrantResolver::ResolveObject(
       }
       return error::ChangeStreamNotFound(name);
     }
+    case ddl::PrivilegeTarget::QUEUE: {
+      if (const Queue* queue = MatchingCase(schema_->FindQueue(name), name);
+          queue != nullptr) {
+        return Object{type, queue, queue->Name()};
+      }
+      return error::QueueNotFound(name);
+    }
     case ddl::PrivilegeTarget::TABLE_FUNCTION:
     case ddl::PrivilegeTarget::FUNCTION:
     case ddl::PrivilegeTarget::ROUTINE: {
       // The only table functions that privileges apply to are the read
-      // functions of change streams.
+      // functions of change streams and the RECEIVE_ and RENEWLEASE_
+      // functions of queues.
       for (const ChangeStream* change_stream : schema_->change_streams()) {
         if (change_stream->tvf_name() == name) {
           return Object{ddl::PrivilegeTarget::TABLE_FUNCTION, change_stream,
                         name};
+        }
+      }
+      for (const Queue* queue : schema_->queues()) {
+        if (QueueReceiveFunctionName(queue, dialect_) == name ||
+            QueueRenewLeaseFunctionName(queue, dialect_) == name) {
+          return Object{ddl::PrivilegeTarget::TABLE_FUNCTION, queue, name};
         }
       }
       return error::TableValuedFunctionNotFound(name);

@@ -2331,6 +2331,9 @@ absl::Status ValidateParseTreeNode(const GrantStmt& node) {
     case ObjectType::OBJECT_CHANGE_STREAM:
       object_type = "CHANGE STREAMS";
       break;
+    case ObjectType::OBJECT_QUEUE:
+      object_type = "QUEUES";
+      break;
     case ObjectType::OBJECT_FUNCTION:
       object_type = "FUNCTIONS";
       break;

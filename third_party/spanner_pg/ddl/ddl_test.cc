@@ -214,6 +214,20 @@ TEST_F(DdlTest, GrantAndRevokeDdl) {
                 target { type: SEQUENCE name: "s" }
                 grantee { type: ROLE name: "r1" }
               })pb"));
+  EXPECT_EQ(translated("GRANT INSERT, DELETE ON QUEUE q TO r1"), proto(R"pb(
+              grant_privilege {
+                privilege { type: INSERT }
+                privilege { type: DELETE }
+                target { type: QUEUE name: "q" }
+                grantee { type: ROLE name: "r1" }
+              })pb"));
+  EXPECT_EQ(translated("GRANT EXECUTE ON FUNCTION spanner.receive_q TO r1"),
+            proto(R"pb(
+              grant_privilege {
+                privilege { type: EXECUTE }
+                target { type: TABLE_FUNCTION name: "receive_q" }
+                grantee { type: ROLE name: "r1" }
+              })pb"));
   EXPECT_EQ(translated("GRANT parent, spanner_info_reader TO child"),
             proto(R"pb(
               grant_membership {

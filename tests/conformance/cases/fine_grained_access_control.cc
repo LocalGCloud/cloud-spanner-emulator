@@ -29,6 +29,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
@@ -346,6 +347,40 @@ class FineGrainedAccessControlTest
       page_token = response.next_page_token();
     } while (!page_token.empty());
     return names;
+  }
+
+  // Sends message `id` to `queue` in a session that uses `role`.
+  absl::Status SendAs(const std::string& role, const std::string& queue,
+                      int64_t id) {
+    spanner_api::Mutation mutation;
+    auto* send = mutation.mutable_send();
+    send->set_queue(queue);
+    send->mutable_key()->add_values()->set_string_value(absl::StrCat(id));
+    send->mutable_payload()->set_string_value(absl::Base64Escape("payload"));
+    return CommitProtoAs(role, mutation);
+  }
+
+  // Acknowledges message `id` of `queue` in a session that uses `role`.
+  absl::Status AckAs(const std::string& role, const std::string& queue,
+                     int64_t id) {
+    spanner_api::Mutation mutation;
+    auto* ack = mutation.mutable_ack();
+    ack->set_queue(queue);
+    ack->mutable_key()->add_values()->set_string_value(absl::StrCat(id));
+    return CommitProtoAs(role, mutation);
+  }
+
+  absl::Status CommitProtoAs(const std::string& role,
+                             const spanner_api::Mutation& mutation) {
+    GOOGLESQL_ASSIGN_OR_RETURN(spanner_api::Session session,
+                               CreateSession(role));
+    spanner_api::CommitRequest request;
+    request.set_session(session.name());
+    request.mutable_single_use_transaction()->mutable_read_write();
+    *request.add_mutations() = mutation;
+    spanner_api::CommitResponse response;
+    grpc::ClientContext context;
+    return ToStatus(raw_client()->Commit(&context, request, &response));
   }
 
   // Runs the initial query of the change stream `name` in a session that uses
@@ -1009,6 +1044,142 @@ TEST_P(FineGrainedAccessControlTest, ChangeStreamNeedsSelectAndExecute) {
   // SELECT on the tracked table does not grant access to the change stream.
   EXPECT_THAT(ReadChangeStreamAs("table_reader", stream),
               LacksPrivileges("table_reader", "change stream", stream));
+}
+
+TEST_P(FineGrainedAccessControlTest, QueuesNeedQueueAndFunctionPrivileges) {
+  GOOGLESQL_ASSERT_OK(UpdateSchema({
+      Ddl(R"(
+          CREATE QUEUE Tasks (
+            Id INT64 NOT NULL,
+            Payload BYTES(MAX) NOT NULL,
+          ) PRIMARY KEY (Id), OPTIONS (receive_mode = 'PULL'))",
+          R"(
+          CREATE QUEUE tasks (
+            id bigint NOT NULL,
+            payload bytea NOT NULL,
+            PRIMARY KEY (id)
+          ) WITH (receive_mode = 'PULL'))"),
+      "CREATE ROLE producer",
+      "CREATE ROLE consumer",
+      "CREATE ROLE reader",
+      "CREATE ROLE nobody",
+      Grant("INSERT ON QUEUE Tasks", "producer"),
+      Grant(Ddl("EXECUTE ON TABLE FUNCTION RECEIVE_Tasks",
+                "EXECUTE ON FUNCTION spanner.receive_tasks"),
+            "consumer"),
+      Grant(Ddl("EXECUTE ON TABLE FUNCTION RENEWLEASE_Tasks",
+                "EXECUTE ON FUNCTION spanner.renewlease_tasks"),
+            "consumer"),
+      Grant("DELETE ON QUEUE Tasks", "consumer"),
+      Grant("SELECT ON QUEUE Tasks", "reader"),
+  }));
+  const std::string queue = Name("Tasks");
+  const std::string receive_function = Ddl("RECEIVE_Tasks", "receive_tasks");
+  const std::string renew_function =
+      Ddl("RENEWLEASE_Tasks", "renewlease_tasks");
+  const std::string receive_sql =
+      Ddl("SELECT Id FROM RECEIVE_Tasks(max_batch_size => 1)",
+          "SELECT id FROM spanner.receive_tasks(1, NULL, NULL)");
+  const std::string select_sql = Ddl("SELECT Id FROM Tasks ORDER BY Id",
+                                     "SELECT id FROM tasks ORDER BY id");
+
+  // The backing table of a queue takes no privileges of its own.
+  EXPECT_THAT(UpdateSchema({Grant("SELECT ON TABLE Tasks", "nobody")}),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(UpdateSchema({Grant("SELECT(Id) ON QUEUE Tasks", "nobody")}),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+
+  // Sending needs INSERT on the queue.
+  EXPECT_THAT(SendAs("nobody", queue, 1),
+              LacksPrivileges("nobody", "queue", queue));
+  EXPECT_THAT(SendAs("consumer", queue, 1),
+              LacksPrivileges("consumer", "queue", queue));
+  GOOGLESQL_ASSERT_OK(SendAs("producer", queue, 1));
+  GOOGLESQL_ASSERT_OK(SendAs("producer", queue, 2));
+
+  // Querying the queue needs SELECT, and receiving needs EXECUTE on the
+  // function only.
+  EXPECT_THAT(QueryAs("nobody", select_sql),
+              LacksPrivileges("nobody", "queue", queue));
+  EXPECT_THAT(QueryAs("consumer", select_sql),
+              LacksPrivileges("consumer", "queue", queue));
+  EXPECT_THAT(QueryAs("reader", select_sql), IsOkAndHolds(SizeIs(2)));
+  EXPECT_THAT(ReadAs("nobody", queue, {Name("Id")}),
+              LacksPrivileges("nobody", "queue", queue));
+  EXPECT_THAT(ReadAs("reader", queue, {Name("Id")}), IsOkAndHolds(SizeIs(2)));
+  EXPECT_THAT(QueryAs("reader", receive_sql),
+              LacksPrivileges("reader", "table function", receive_function));
+  EXPECT_THAT(QueryAs("producer", receive_sql),
+              LacksPrivileges("producer", "table function", receive_function));
+  EXPECT_THAT(QueryAs("consumer", receive_sql), IsOkAndHolds(Not(IsEmpty())));
+
+  const std::string renew_sql =
+      Ddl("SELECT SpannerOldLeaseToken FROM RENEWLEASE_Tasks(lease_tokens => "
+          "['unknown'])",
+          "SELECT spanner_old_lease_token FROM "
+          "spanner.renewlease_tasks(ARRAY['unknown'])");
+  EXPECT_THAT(QueryAs("reader", renew_sql),
+              LacksPrivileges("reader", "table function", renew_function));
+  EXPECT_THAT(QueryAs("consumer", renew_sql),
+              Not(StatusIs(absl::StatusCode::kPermissionDenied)));
+
+  // Acknowledging needs DELETE on the queue.
+  EXPECT_THAT(AckAs("producer", queue, 1),
+              LacksPrivileges("producer", "queue", queue));
+  GOOGLESQL_EXPECT_OK(AckAs("consumer", queue, 1));
+  EXPECT_THAT(QueryAs("reader", select_sql), IsOkAndHolds(SizeIs(1)));
+  // A DML DELETE also reads the key column, which needs SELECT.
+  const std::string delete_sql =
+      Ddl("DELETE FROM Tasks WHERE Id = 2", "DELETE FROM tasks WHERE id = 2");
+  EXPECT_THAT(ExecuteDmlAs("producer", delete_sql),
+              LacksPrivileges("producer", "queue", queue));
+  EXPECT_THAT(ExecuteDmlAs("consumer", delete_sql),
+              LacksPrivileges("consumer", "queue", queue));
+  GOOGLESQL_ASSERT_OK(UpdateSchema({Grant("DELETE ON QUEUE Tasks", "reader")}));
+  GOOGLESQL_EXPECT_OK(ExecuteDmlAs("reader", delete_sql));
+  EXPECT_THAT(QueryAs("reader", select_sql), IsOkAndHolds(IsEmpty()));
+
+  EXPECT_THAT(
+      QueryStringsAs("", Ddl("SELECT PRIVILEGE_TYPE FROM "
+                             "INFORMATION_SCHEMA.TABLE_PRIVILEGES WHERE "
+                             "TABLE_NAME = 'Tasks' AND GRANTEE = 'consumer'",
+                             "SELECT privilege_type FROM "
+                             "information_schema.table_privileges WHERE "
+                             "table_name = 'tasks' AND grantee = 'consumer'")),
+      IsOkAndHolds(ElementsAre("DELETE")));
+  EXPECT_THAT(
+      QueryStringsAs("", Ddl("SELECT SPECIFIC_NAME FROM "
+                             "INFORMATION_SCHEMA.ROUTINE_PRIVILEGES WHERE "
+                             "GRANTEE = 'consumer' ORDER BY SPECIFIC_NAME",
+                             "SELECT specific_name FROM "
+                             "information_schema.routine_privileges WHERE "
+                             "grantee = 'consumer' ORDER BY specific_name")),
+      IsOkAndHolds(ElementsAre(receive_function, renew_function)));
+
+  // The printed DDL keeps the grants, one statement per function.
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(std::vector<std::string> ddl, GetDatabaseDdl());
+  EXPECT_THAT(ddl, testing::IsSupersetOf(
+                       {Ddl("GRANT INSERT ON QUEUE Tasks TO ROLE producer",
+                            "GRANT INSERT ON QUEUE \"tasks\" TO \"producer\""),
+                        Ddl("GRANT EXECUTE ON TABLE FUNCTION RECEIVE_Tasks TO "
+                            "ROLE consumer",
+                            "GRANT EXECUTE ON FUNCTION spanner.\"receive_tasks\" "
+                            "TO \"consumer\""),
+                        Ddl("GRANT EXECUTE ON TABLE FUNCTION RENEWLEASE_Tasks TO "
+                            "ROLE consumer",
+                            "GRANT EXECUTE ON FUNCTION "
+                            "spanner.\"renewlease_tasks\" TO \"consumer\"")}));
+
+  // Dropping the queue revokes its privileges.
+  GOOGLESQL_ASSERT_OK(UpdateSchema({Ddl("DROP QUEUE Tasks", "DROP QUEUE tasks")}));
+  EXPECT_THAT(
+      QueryStringsAs("", Ddl("SELECT SPECIFIC_NAME FROM "
+                             "INFORMATION_SCHEMA.ROUTINE_PRIVILEGES WHERE "
+                             "GRANTEE = 'consumer'",
+                             "SELECT specific_name FROM "
+                             "information_schema.routine_privileges WHERE "
+                             "grantee = 'consumer'")),
+      IsOkAndHolds(IsEmpty()));
 }
 
 TEST_P(FineGrainedAccessControlTest, SequenceFunctionsNeedPrivileges) {

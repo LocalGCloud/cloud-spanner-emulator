@@ -45,6 +45,7 @@
 #include "backend/schema/catalog/access_policy.h"
 #include "backend/schema/catalog/change_stream.h"
 #include "backend/schema/catalog/column.h"
+#include "backend/schema/catalog/queue.h"
 #include "backend/schema/catalog/schema.h"
 #include "backend/schema/catalog/table.h"
 #include "backend/schema/ddl/operations.pb.h"
@@ -162,6 +163,19 @@ backend::TransactionAttempt::ConcurrencyMode ConcurrencyMode(
                    kSerializablePessimistic;
 }
 
+// Returns the table that reads and writes of `name` access: a table, or the
+// backing table of a queue, which Schema::FindTable does not return.
+const backend::Table* FindAccessedTable(const backend::Schema* schema,
+                                        const std::string& name) {
+  if (const backend::Table* table = schema->FindTable(name); table != nullptr) {
+    return table;
+  }
+  if (const backend::Queue* queue = schema->FindQueue(name); queue != nullptr) {
+    return queue->backing_table();
+  }
+  return nullptr;
+}
+
 // Checks that a role may read the requested columns of a table.
 absl::Status CheckReadAccess(const backend::AccessPolicy& access,
                              const backend::Schema* schema,
@@ -172,7 +186,7 @@ absl::Status CheckReadAccess(const backend::AccessPolicy& access,
     return absl::OkStatus();
   }
   // Reads of unknown tables and columns report their own errors.
-  const backend::Table* table = schema->FindTable(read_arg.table);
+  const backend::Table* table = FindAccessedTable(schema, read_arg.table);
   if (table == nullptr) {
     return absl::OkStatus();
   }
@@ -181,7 +195,7 @@ absl::Status CheckReadAccess(const backend::AccessPolicy& access,
     const backend::Column* column = table->FindColumn(column_name);
     if (column != nullptr &&
         !access.Has(backend::ddl::Privilege::SELECT, table, column)) {
-      return access.PrivilegeError("table", table->Name());
+      return access.TablePrivilegeError(table);
     }
   }
   return absl::OkStatus();
@@ -189,12 +203,13 @@ absl::Status CheckReadAccess(const backend::AccessPolicy& access,
 
 // Checks that a role may apply the operations of a mutation. Inserts need
 // INSERT and updates need UPDATE on the written columns. Deletes need DELETE on
-// the table.
+// the table. Sending to a queue needs INSERT and acknowledging a message needs
+// DELETE on the queue.
 absl::Status CheckWriteAccess(const backend::AccessPolicy& access,
                               const backend::Schema* schema,
                               const backend::Mutation& mutation) {
   for (const backend::MutationOp& op : mutation.ops()) {
-    const backend::Table* table = schema->FindTable(op.table);
+    const backend::Table* table = FindAccessedTable(schema, op.table);
     if (table == nullptr) {
       continue;
     }
@@ -225,11 +240,15 @@ absl::Status CheckWriteAccess(const backend::AccessPolicy& access,
                   access.Has(backend::ddl::Privilege::DELETE, table);
         break;
       case backend::MutationOpType::kDelete:
+      case backend::MutationOpType::kAck:
         allowed = access.Has(backend::ddl::Privilege::DELETE, table);
+        break;
+      case backend::MutationOpType::kSend:
+        allowed = access.Has(backend::ddl::Privilege::INSERT, table);
         break;
     }
     if (!allowed) {
-      return access.PrivilegeError("table", table->Name());
+      return access.TablePrivilegeError(table);
     }
     // Inserting a row computes the default values of the columns that the
     // mutation does not write.

@@ -921,6 +921,7 @@ ddl::DDLStatementList Schema::DumpGrants() const {
     for (int i = 0; i < statement_keys.size(); ++i) {
       if (statement_keys[i]->object == privilege.object &&
           statement_keys[i]->object_type == privilege.object_type &&
+          statement_keys[i]->function_name == privilege.function_name &&
           statement_keys[i]->grantee == privilege.grantee) {
         grant = statements[i];
         break;

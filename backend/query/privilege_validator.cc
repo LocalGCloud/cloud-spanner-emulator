@@ -33,7 +33,10 @@
 #include "backend/query/queryable_sequence.h"
 #include "backend/query/queryable_table.h"
 #include "backend/query/queryable_view.h"
+#include "backend/query/queue/queryable_queue_tvfs.h"
 #include "backend/schema/catalog/column.h"
+#include "backend/schema/catalog/grants.h"
+#include "backend/schema/catalog/queue.h"
 #include "backend/schema/catalog/sequence.h"
 #include "backend/schema/catalog/table.h"
 #include "common/constants.h"
@@ -82,7 +85,7 @@ absl::Status PrivilegeValidator::VisitResolvedTableScan(
                                         ScannedColumn(node, i));
     }
     if (!allowed) {
-      return access_->PrivilegeError("table", schema_table->Name());
+      return access_->TablePrivilegeError(schema_table);
     }
   } else if (const auto* view = dynamic_cast<const QueryableView*>(table);
              view != nullptr) {
@@ -120,7 +123,7 @@ absl::Status PrivilegeValidator::CheckDmlTarget(
          !access_->Has(ddl::Privilege::SELECT, table, column)) ||
         ((column_access_list[i] & googlesql::ResolvedStatement::WRITE) &&
          !access_->Has(write_privilege, table, column))) {
-      return access_->PrivilegeError("table", table->Name());
+      return access_->TablePrivilegeError(table);
     }
   }
   return absl::OkStatus();
@@ -213,7 +216,33 @@ absl::Status PrivilegeValidator::VisitResolvedDeleteStmt(
           dynamic_cast<const QueryableTable*>(node->table_scan()->table());
       table != nullptr &&
       !access_->Has(ddl::Privilege::DELETE, table->wrapped_table())) {
-    return access_->PrivilegeError("table", table->wrapped_table()->Name());
+    return access_->TablePrivilegeError(table->wrapped_table());
+  }
+  return DefaultVisit(node);
+}
+
+absl::Status PrivilegeValidator::VisitResolvedTVFScan(
+    const googlesql::ResolvedTVFScan* node) {
+  // RECEIVE_ (including its per-placement forms) and RENEWLEASE_ need EXECUTE
+  // on the function and no privilege on the queue itself.
+  const Queue* queue = nullptr;
+  std::string function_name;
+  if (const auto* receive =
+          dynamic_cast<const QueryableQueueReceiveTvf*>(node->tvf());
+      receive != nullptr) {
+    queue = receive->queue();
+    function_name = QueueReceiveFunctionName(queue, schema_->dialect());
+  } else if (const auto* renew_lease =
+                 dynamic_cast<const QueryableQueueRenewLeaseTvf*>(node->tvf());
+             renew_lease != nullptr) {
+    queue = renew_lease->queue();
+    function_name = QueueRenewLeaseFunctionName(queue, schema_->dialect());
+  }
+  if (queue != nullptr) {
+    GOOGLESQL_RETURN_IF_ERROR(access_->CheckSchemaUsage(queue->Name()));
+    if (!access_->HasExecuteOnFunction(queue, function_name)) {
+      return access_->PrivilegeError("table function", function_name);
+    }
   }
   return DefaultVisit(node);
 }

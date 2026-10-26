@@ -1083,6 +1083,7 @@ cc_library(
         ":queryable_sequence",
         ":queryable_table",
         ":queryable_view",
+        "//backend/query/queue:queryable_queue_tvfs",
         "//backend/schema/catalog:access_policy",
         "//backend/schema/catalog:schema",
         "//backend/schema/ddl:operations_cc_proto",

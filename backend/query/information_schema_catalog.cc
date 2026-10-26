@@ -3947,8 +3947,8 @@ void InformationSchemaCatalog::FillPrivilegeTable(
 }
 
 // Fills TABLE_PRIVILEGES and ROLE_TABLE_GRANTS with the privileges granted on
-// whole tables and views. GoogleSQL filters TABLE_PRIVILEGES by table, and
-// PostgreSQL by grantee.
+// whole tables, views and queues. GoogleSQL filters TABLE_PRIVILEGES by table,
+// and PostgreSQL by grantee.
 void InformationSchemaCatalog::FillTablePrivilegesTables() {
   std::vector<PrivilegeRow> rows;
   for (const Grants::Privilege& privilege : Privileges(default_schema_)) {
@@ -3957,6 +3957,9 @@ void InformationSchemaCatalog::FillTablePrivilegesTables() {
         privilege.column == nullptr) {
       object_visible =
           CanSeeTablePrivileges(privilege.object->As<const Table>());
+    } else if (privilege.object_type == ddl::PrivilegeTarget::QUEUE) {
+      object_visible = CanSeeTablePrivileges(
+          privilege.object->As<const Queue>()->backing_table());
     } else if (privilege.object_type == ddl::PrivilegeTarget::VIEW) {
       object_visible = CanSeeView(privilege.object->As<const View>());
     } else {

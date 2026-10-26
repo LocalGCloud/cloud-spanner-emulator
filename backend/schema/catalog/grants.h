@@ -26,13 +26,17 @@
 #include "absl/types/span.h"
 #include "backend/schema/ddl/operations.pb.h"
 #include "backend/schema/graph/schema_node.h"
+#include "google/spanner/admin/database/v1/common.pb.h"
 
 namespace google {
 namespace spanner {
 namespace emulator {
 namespace backend {
 
+namespace database_api = ::google::spanner::admin::database::v1;
+
 class Column;
+class Queue;
 class Role;
 
 // Names of the fine-grained access control system roles. They exist in every
@@ -55,8 +59,10 @@ class Grants final : public SchemaNode {
   struct Privilege {
     ddl::Privilege::Type type;
 
-    // The kind of object: TABLE, VIEW, CHANGE_STREAM, TABLE_FUNCTION (the read
-    // function of the change stream in `object`), SEQUENCE, MODEL or SCHEMA.
+    // The kind of object: TABLE, VIEW, CHANGE_STREAM, QUEUE, TABLE_FUNCTION
+    // (the read function of the change stream in `object`, or the function
+    // named `function_name` of the queue in `object`), SEQUENCE, MODEL or
+    // SCHEMA.
     ddl::PrivilegeTarget::Type object_type;
 
     // The object. Null for the USAGE privilege on the default schema.
@@ -64,6 +70,9 @@ class Grants final : public SchemaNode {
 
     // The column of a column-level privilege on a table, otherwise null.
     const Column* column = nullptr;
+
+    // The RECEIVE_ or RENEWLEASE_ function of a queue, otherwise empty.
+    std::string function_name;
 
     // The role that holds the privilege, which may be the `public` role.
     std::string grantee;
@@ -123,6 +132,13 @@ class Grants final : public SchemaNode {
 // function name for TABLE_FUNCTION privileges and the empty name for the
 // default schema.
 std::string PrivilegeObjectName(const Grants::Privilege& privilege);
+
+// The names of the RECEIVE_ and RENEWLEASE_ table functions of `queue`.
+// PostgreSQL names them in lower case, in the `spanner` namespace.
+std::string QueueReceiveFunctionName(const Queue* queue,
+                                     database_api::DatabaseDialect dialect);
+std::string QueueRenewLeaseFunctionName(const Queue* queue,
+                                        database_api::DatabaseDialect dialect);
 
 // Modifies a Grants node. Adding a privilege or membership that already
 // exists and removing one that does not exist have no effect. Privileges are

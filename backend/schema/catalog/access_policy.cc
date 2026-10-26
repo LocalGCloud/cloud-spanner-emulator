@@ -29,6 +29,7 @@
 #include "backend/schema/catalog/grants.h"
 #include "backend/schema/catalog/index.h"
 #include "backend/schema/catalog/named_schema.h"
+#include "backend/schema/catalog/queue.h"
 #include "backend/schema/catalog/role.h"
 #include "backend/schema/catalog/sequence.h"
 #include "backend/schema/catalog/table.h"
@@ -84,6 +85,11 @@ absl::StatusOr<AccessPolicy> AccessPolicy::Create(const Schema* schema,
         policy.default_schema_usage_ = true;
         continue;
       }
+      if (!privilege.function_name.empty()) {
+        policy.function_privileges_.insert(
+            {privilege.object, privilege.function_name});
+        continue;
+      }
       policy.privileges_.insert(
           {privilege.type, privilege.object, privilege.column});
       policy.objects_with_privileges_.insert(privilege.object);
@@ -106,10 +112,34 @@ bool AccessPolicy::can_read_spanner_sys() const {
   return IsEffectiveRole(kSpannerSysReaderRole);
 }
 
+namespace {
+
+// The object that privileges on `object` are granted on: the queue of a queue
+// backing table, otherwise `object`.
+const SchemaNode* PrivilegeObject(const SchemaNode* object) {
+  if (const Table* table = object == nullptr ? nullptr
+                                             : object->As<const Table>();
+      table != nullptr && table->owner_queue() != nullptr) {
+    return table->owner_queue();
+  }
+  return object;
+}
+
+}  // namespace
+
 bool AccessPolicy::Has(ddl::Privilege::Type type, const SchemaNode* object,
                        const Column* column) const {
+  if (const SchemaNode* queue = PrivilegeObject(object); queue != object) {
+    return privileges_.contains({type, queue, nullptr});
+  }
   return privileges_.contains({type, object, nullptr}) ||
          (column != nullptr && privileges_.contains({type, object, column}));
+}
+
+bool AccessPolicy::HasExecuteOnFunction(const SchemaNode* object,
+                                        absl::string_view function_name) const {
+  return function_privileges_.contains(
+      {object, std::string(function_name)});
 }
 
 bool AccessPolicy::HasOnAnyColumn(ddl::Privilege::Type type,
@@ -120,7 +150,7 @@ bool AccessPolicy::HasOnAnyColumn(ddl::Privilege::Type type,
 }
 
 bool AccessPolicy::HasAny(const SchemaNode* object) const {
-  return objects_with_privileges_.contains(object);
+  return objects_with_privileges_.contains(PrivilegeObject(object));
 }
 
 bool AccessPolicy::HasSchemaUsage(absl::string_view object_name) const {
@@ -231,6 +261,11 @@ absl::Status AccessPolicy::CheckDefaultValueSequences(
 absl::Status AccessPolicy::PrivilegeError(absl::string_view object_kind,
                                           absl::string_view object_name) const {
   return error::RoleLacksPrivileges(role_, object_kind, object_name);
+}
+
+absl::Status AccessPolicy::TablePrivilegeError(const Table* table) const {
+  return PrivilegeError(table->owner_queue() != nullptr ? "queue" : "table",
+                        table->Name());
 }
 
 }  // namespace backend

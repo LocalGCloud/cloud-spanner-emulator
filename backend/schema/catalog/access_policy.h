@@ -19,6 +19,7 @@
 
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "absl/container/flat_hash_set.h"
@@ -66,9 +67,15 @@ class AccessPolicy {
   bool can_read_spanner_sys() const;
 
   // Returns true if the role holds `type` on `object`, or on `column` of the
-  // table `object` when `column` is set.
+  // table `object` when `column` is set. The backing table of a queue stands
+  // for the queue, which has no column-level privileges.
   bool Has(ddl::Privilege::Type type, const SchemaNode* object,
            const Column* column = nullptr) const;
+
+  // Returns true if the role holds EXECUTE on the table function
+  // `function_name` of `object`, such as the RECEIVE_ function of a queue.
+  bool HasExecuteOnFunction(const SchemaNode* object,
+                            absl::string_view function_name) const;
 
   // Returns true if the role holds `type` on `table` or on any of its columns.
   bool HasOnAnyColumn(ddl::Privilege::Type type, const Table* table) const;
@@ -116,6 +123,9 @@ class AccessPolicy {
   absl::Status PrivilegeError(absl::string_view object_kind,
                               absl::string_view object_name) const;
 
+  // Returns the error for a missing privilege on `table`, or on its queue.
+  absl::Status TablePrivilegeError(const Table* table) const;
+
  private:
   AccessPolicy() = default;
 
@@ -129,6 +139,11 @@ class AccessPolicy {
   // with a null column for object-level privileges.
   absl::flat_hash_set<std::tuple<int, const SchemaNode*, const Column*>>
       privileges_;
+
+  // The EXECUTE privileges on the named table functions of queues, as
+  // (queue, function name).
+  absl::flat_hash_set<std::pair<const SchemaNode*, std::string>>
+      function_privileges_;
 
   // The objects that the effective roles hold any privilege on.
   absl::flat_hash_set<const SchemaNode*> objects_with_privileges_;

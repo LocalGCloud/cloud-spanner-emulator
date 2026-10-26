@@ -669,6 +669,7 @@ void target_type():
   | <VIEW> #view
   | <SEQUENCE> #sequence
   | <MODEL> #model
+  | <QUEUE> #queue
 }
 
 // A schema name, where DEFAULT is the default schema.

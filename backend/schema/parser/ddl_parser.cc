@@ -3224,6 +3224,10 @@ void VisitPrivilegeTargetsNode(const SimpleNode* node, PrivilegeTarget* target,
       target->set_type(PrivilegeTarget::MODEL);
       break;
     }
+    case JJTQUEUE: {
+      target->set_type(PrivilegeTarget::QUEUE);
+      break;
+    }
     default: {
       errors->push_back(
           absl::StrCat("Unexpected privilege target: ", child->image()));

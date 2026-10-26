@@ -6316,6 +6316,14 @@ TEST(ParseFGAC, GrantPrivilegeTargets) {
           target { type: TABLE_FUNCTION name: "READ_cs" }
           grantee { type: ROLE name: "r" }
         })pb")));
+  EXPECT_THAT(ParseDDLStatement("GRANT INSERT, DELETE ON QUEUE q TO ROLE r"),
+              IsOkAndHolds(test::EqualsProto(R"pb(
+                grant_privilege {
+                  privilege { type: INSERT }
+                  privilege { type: DELETE }
+                  target { type: QUEUE name: "q" }
+                  grantee { type: ROLE name: "r" }
+                })pb")));
   EXPECT_THAT(ParseDDLStatement("GRANT EXECUTE ON MODEL m TO ROLE r"),
               IsOkAndHolds(test::EqualsProto(R"pb(
                 grant_privilege {

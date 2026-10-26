@@ -1057,6 +1057,9 @@ std::string PrintPrivilegeTarget(const ddl::PrivilegeTarget& target,
     case ddl::PrivilegeTarget::CHANGE_STREAM:
       keyword = "CHANGE STREAM";
       break;
+    case ddl::PrivilegeTarget::QUEUE:
+      keyword = "QUEUE";
+      break;
     case ddl::PrivilegeTarget::SEQUENCE:
       keyword = "SEQUENCE";
       break;
@@ -1077,7 +1080,8 @@ std::string PrintPrivilegeTarget(const ddl::PrivilegeTarget& target,
         } else if (!is_postgresql) {
           absl::StrAppend(out, PrintName(name));
         } else if (target.type() == ddl::PrivilegeTarget::TABLE_FUNCTION) {
-          // Change stream read functions are in the `spanner` namespace.
+          // Change stream read functions and queue functions are in the
+          // `spanner` namespace.
           absl::StrAppend(out, "spanner.", QuotePostgreSQLName(name));
         } else {
           absl::StrAppend(out, QuotePostgreSQLName(name));

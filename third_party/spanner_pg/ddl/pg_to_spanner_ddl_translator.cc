@@ -3428,6 +3428,9 @@ absl::Status PostgreSQLToSpannerDDLTranslatorImpl::TranslateGrantStatement(
     case OBJECT_CHANGE_STREAM:
       target_out.set_type(PrivilegeTarget::CHANGE_STREAM);
       break;
+    case OBJECT_QUEUE:
+      target_out.set_type(PrivilegeTarget::QUEUE);
+      break;
     case OBJECT_SEQUENCE:
       target_out.set_type(PrivilegeTarget::SEQUENCE);
       break;
@@ -3436,7 +3439,8 @@ absl::Status PostgreSQLToSpannerDDLTranslatorImpl::TranslateGrantStatement(
       break;
     case OBJECT_FUNCTION:
     case OBJECT_ROUTINE:
-      // Only the read functions of change streams accept privileges.
+      // Only the read functions of change streams and the functions of queues
+      // accept privileges.
       target_out.set_type(PrivilegeTarget::TABLE_FUNCTION);
       break;
     default:

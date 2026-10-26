@@ -8400,6 +8400,16 @@ privilege_target:
 					n->objs = $3;
 					$$ = n;
 				}
+			/* SPANGRES BEGIN */
+			| QUEUE qualified_name_list
+				{
+					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
+					n->targtype = ACL_TARGET_OBJECT;
+					n->objtype = OBJECT_QUEUE;
+					n->objs = $2;
+					$$ = n;
+				}
+			/* SPANGRES END */
 			| ALL TABLES IN_P SCHEMA name_list
 				{
 					PrivTarget *n = (PrivTarget *) palloc(sizeof(PrivTarget));
