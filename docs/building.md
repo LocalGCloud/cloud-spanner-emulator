@@ -134,7 +134,9 @@ python3 tests/image_verification_test.py
 4. **Downloads.** Offline mode (the default) uses `bazel-distdir/`. If
    `bazel-distdir/content_addressable` is already populated, `build.sh` skips
    the slow host `bazel fetch` step automatically (saving 60–90 seconds);
-   pass `--force-fetch` to force re-evaluation. Both modes import the Docker Hub
+   pass `--force-fetch` to force re-evaluation. Run once with `--force-fetch`
+   after a merge adds or bumps dependencies (such as an upstream sync), because
+   the skipped fetch leaves the new archives out of `bazel-distdir/`. Both modes import the Docker Hub
    layer cache by default unless `--no-registry-cache` or `SPANNER_REGISTRY_CACHE=""`
    is set. Local disk caching is supported via `--local-cache-dir=<dir>`.
 5. **Compile.** The `build` stage compiles `//binaries:emulator_main` and

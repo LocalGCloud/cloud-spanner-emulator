@@ -112,5 +112,6 @@ build --cxxopt=-DGTEST_HAS_ABSL=1
 # glibc malloc caches freed memory in per-thread arenas and rarely returns it
 # to the OS, so an emulator that repeatedly creates and drops databases keeps
 # growing. Link all binaries against tcmalloc, the allocator used by the
-# internal build, instead.
-build --custom_malloc=@tcmalloc//tcmalloc
+# internal build, instead. tcmalloc doesn't support macOS, whose system
+# allocator returns freed memory, so this applies to Linux builds only.
+build:linux --custom_malloc=@tcmalloc//tcmalloc
