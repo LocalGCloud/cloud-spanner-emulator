@@ -47,8 +47,8 @@ def check_description(name, description):
 def validate(data, inventory, root=ROOT):
     features = {f['id']: f for f in coverage.iter_features(inventory)}
     covered, names, descriptions = set(), set(), {}
-    assert data['upstream_revision'] == 'a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28'
-    assert data['fork_revision'] == 'aa2520bfd2ae5bced1657505c288f9a985831a5a'
+    assert data['upstream_revision'] == 'd357ec1d2b08ae92ce1da4c5078de82fda0c07ab'
+    assert data['fork_revision'] == '5a33e3f304e8fdcf3c5b2ca45d3aca0d054c5981'
     assert data['baseline'] == 'production-google-cloud-spanner'
     excluded = data['excluded_checks']
     for group in data['groups']:
@@ -123,7 +123,7 @@ def render(data, inventory, root=ROOT):
         '| Symbol | Meaning |', '| --- | --- |']
     lines += [f'| {SYMBOLS[key]} | {label} |' for key, label in LABELS.items()]
     lines += ['', '### Checklist metrics', '',
-              '| Production-contract coverage | Google emulator v1.5.58 | Extended emulator |', '| --- | ---: | ---: |']
+              '| Production-contract coverage | Google emulator v1.5.59 | Extended emulator |', '| --- | ---: | ---: |']
     lines += [f'| {SYMBOLS[key]} {label} | {upstream[key]} | {extended[key]} |'
               for key, label in LABELS.items()]
     lines += [f'| **Production-documented checks** | **{len(rows)}** | **{len(rows)}** |', '',
@@ -142,7 +142,7 @@ def render(data, inventory, root=ROOT):
         if not groups:
             continue
         lines += [f'### {heading}', '',
-                  '| Production feature / behavior | Description | Official Spanner reference | Google emulator v1.5.58 | Extended | Scope / difference | Emulator evidence |',
+                  '| Production feature / behavior | Description | Official Spanner reference | Google emulator v1.5.59 | Extended | Scope / difference | Emulator evidence |',
                   '| --- | --- | --- | :---: | :---: | --- | --- |']
         for group in groups:
             fid = group['feature_ids'][0]
@@ -181,7 +181,7 @@ def render(data, inventory, root=ROOT):
               'These rows do not define production feature coverage and do not enter '
               'the scorecard totals. An unmatched reference means the production '
               'counterpart was not established, not that Google Cloud lacks it.', '',
-              '| Local or unmatched check | Description | Google emulator v1.5.58 | Extended | Reason excluded |',
+              '| Local or unmatched check | Description | Google emulator v1.5.59 | Extended | Reason excluded |',
               '| --- | --- | :---: | :---: | --- |']
     for name, u, f, note, reference, description in all_rows:
         if reference is None:

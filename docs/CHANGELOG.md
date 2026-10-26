@@ -1,9 +1,56 @@
 # Changelog
 
 Changes in this fork (`jay-spanner-extended`), newest first. Upstream emulator
-releases are merged separately; the merged baseline is v1.5.58 (`a081a7e7`,
-2026-09-14 commit), integrated by `90f17557`. Upstream v1.5.59 (released
-2026-10-14) is not merged. See the [comparison](emulator-comparison.md).
+releases are merged separately; the merged baseline is v1.5.59 (`d357ec1d`,
+released 2026-10-14), integrated by `323586c5`. See the
+[comparison](emulator-comparison.md).
+
+## [2026-10-25] Upstream v1.5.59 merge: queues
+
+Merged upstream v1.5.59 (`d357ec1d`) with a merge commit, then fixed what the
+merge exposed. Evidence: native macOS runs of
+`//tests/conformance/endpoints:emulator_conformance_test`, `//frontend/...`,
+`//backend/query/...`, `//backend/database/...`, `//backend/transaction/...`,
+the schema updater, parser and PostgreSQL DDL tests. No Docker image was
+built or qualified for this change.
+
+### From upstream
+- Queues in both dialects: `CREATE`, `ALTER` and `DROP QUEUE`, `Send` and
+  `Ack` mutations, and the `RECEIVE_<queue>`, `RENEWLEASE_<queue>` and
+  per-placement receive table functions, with mock leases.
+- The `default_leader` database option, shown in `DATABASE_OPTIONS` and as
+  the default placement's option in `PLACEMENT_OPTIONS`.
+- Deleting a database, instance or instance partition deletes its
+  long-running operations.
+- PostgreSQL placement DDL, including `ALTER PLACEMENT`. Its rules replace
+  this fork's: `CREATE PLACEMENT` needs `WITH (...)`, and a PostgreSQL
+  placement key is an unbounded `varchar`.
+- Read-write transactions check their state before running a query, and
+  `Clock::Now()` no longer drifts. Go 1.26.9, gRPC 1.83.2, and tcmalloc on
+  Linux builds only (`build:linux`); macOS keeps the system allocator.
+
+### Fixed
+- Queue backing tables weren't checked by fine-grained access control: a
+  session with any role could send to, acknowledge or read every queue. Queues
+  now take production's grants: `GRANT INSERT|DELETE|SELECT ON QUEUE` and
+  `EXECUTE` on `RECEIVE_<queue>` and `RENEWLEASE_<queue>` (PostgreSQL
+  `spanner.receive_<queue>`). The grants appear in `TABLE_PRIVILEGES`,
+  `ROUTINE_PRIVILEGES` and `GetDatabaseDdl`.
+- With `--data_dir`, deleted databases, instances and instance partitions left
+  their persisted operations behind, and they came back after a restart.
+- In PostgreSQL, `ALTER PLACEMENT ... SET (read_lease_regions = DEFAULT)` stored
+  the string `default` instead of resetting the option.
+- `DATABASE_OPTIONS` listed `default_leader` twice after the merge.
+- `PLACEMENT_OPTIONS` now lists the default placement's `instance_partition`
+  and `default_leader`, as production does.
+
+### Tests
+- Queue messages persist across a `--data_dir` reopen, and a dropped and
+  recreated queue stays empty (`backend/database/database_test.cc`).
+- Change streams don't track queues
+  (`schema_updater_tests/queue.cc`).
+- Queue privileges, including per-placement receive
+  (`fine_grained_access_control.cc`).
 
 ## [2026-10-20] Documentation reconciliation and emulator comparison
 

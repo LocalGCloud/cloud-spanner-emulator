@@ -74,8 +74,9 @@ individual SQL functions or a percentage of production parity.
   backups and full and incremental schedules; custom instance configs, drop
   protection, and IAM policy storage (not enforced).
 - **Database roles and fine-grained access control**: `GRANT`/`REVOKE` in both
-  dialects, enforced for sessions with a `creator_role`, with the
-  `INFORMATION_SCHEMA` role and privilege views.
+  dialects, including queues and their receive functions, enforced for
+  sessions with a `creator_role`, with the `INFORMATION_SCHEMA` role and
+  privilege views.
 - **`SPANNER_SYS` statistics and query plans**: measured query, read,
   transaction, lock and table size statistics, active partitioned DMLs, row
   deletion policies and user split points, and plan trees for
@@ -129,9 +130,11 @@ Everything known not to work, or to work differently from Cloud Spanner, is in
 - `APPROX_*` vector searches return exact results, and some graph algorithm
   results are emulator-defined where Spanner doesn't publish its method.
 - Change stream partitioning is simulated: all writes go to one partition.
-- The merged upstream baseline is v1.5.58 (`a081a7e7`, 2026-09-14 commit).
-  Upstream v1.5.59, released 2026-10-14, is not merged; see the
-  [comparison baseline](docs/emulator-comparison.md#comparison-baseline).
+- The merged upstream baseline is v1.5.59 (`d357ec1d`, released 2026-10-14);
+  see the [comparison baseline](docs/emulator-comparison.md#comparison-baseline).
+- Queues mock leasing and batching: received messages aren't locked, and
+  leases are neither checked nor extended. See
+  [Known gaps](docs/known-gaps.md#schema-and-ddl).
 
 ## Documentation
 

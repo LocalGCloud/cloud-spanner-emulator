@@ -14,7 +14,8 @@ developer-usability closure ([plan](plans/2026-09-27-usability-closure-plan.md),
 remaining-limitations batches that followed it.
 
 Documentation reconciled 2026-10-20 against `aa2520bf`; this was not a new
-full-inventory or runtime audit.
+full-inventory or runtime audit. Updated 2026-10-25 for the upstream v1.5.59
+merge (queues, `default_leader`, operation cleanup).
 
 ## At a glance
 
@@ -103,13 +104,18 @@ Both GoogleSQL and PostgreSQL DDL, through `CreateDatabase` and
   are exact);
 - property graphs, ML models and proto bundles;
 - change streams ([guide](change-streams.md));
+- queues in both dialects: `CREATE`, `ALTER` and `DROP QUEUE`, `Send` and
+  `Ack` mutations, and the `RECEIVE_<queue>` and `RENEWLEASE_<queue>` table
+  functions, with mock leases ([gaps](known-gaps.md#schema-and-ddl)). Queue
+  messages persist with `--data_dir` (fork);
 - placements and placement keys (fork; [guide](placements.md));
 - `ALTER SEARCH INDEX` column changes in both dialects, and PostgreSQL vector
   indexes (`CREATE INDEX ... USING ScaNN`) (fork). PostgreSQL `GetDatabaseDdl`
   prints search indexes as `CREATE SEARCH INDEX` and vector indexes as
   `CREATE INDEX ... USING scann`, so the output re-parses (fork);
 - database options (`version_retention_period`, `default_time_zone`,
-  `default_sequence_kind`, `score_version`; placement options are metadata);
+  `default_sequence_kind`, `score_version`; `default_leader` and placement
+  options are metadata);
 - row deletion policies (TTL): a background sweeper deletes expired rows
   every `--row_deletion_policy_sweep_interval_seconds` (default 60) (fork);
 - roles, `GRANT` and `REVOKE` in both dialects (fork; see
@@ -208,7 +214,8 @@ PostgreSQL drivers and tools connect through
   deletion, fork), and
   `ListDatabaseOperations` (fork).
 - **Operations**: long-running operations for every admin call that returns
-  one. They complete before the RPC returns.
+  one. They complete before the RPC returns. Deleting a database, instance or
+  instance partition deletes its operations, including persisted ones (fork).
 - **Split points** (fork): `AddSplitPoints` validates requests and stores
   split points, shown in `SPANNER_SYS.USER_SPLIT_POINTS` until they expire and
   persisted with `--data_dir`. They don't change how data is stored.
@@ -304,8 +311,10 @@ SQLSTATE as `ErrorInfo` (fork). Field masks accept the JSON form
 
 - Database roles and fine-grained access control in both dialects: `CREATE
   ROLE`, `DROP ROLE`, `GRANT` and `REVOKE` on tables (with column lists),
-  views, change streams and their read functions, sequences, models and
-  schemas, plus role membership. Grants are printed by `GetDatabaseDdl`,
+  views, change streams and their read functions, queues (`INSERT` to send,
+  `DELETE` to acknowledge, `SELECT` to query) and their `RECEIVE_` and
+  `RENEWLEASE_` functions (`EXECUTE`), sequences, models and schemas, plus
+  role membership. Grants are printed by `GetDatabaseDdl`,
   persist with `--data_dir` and backups, and are revoked when an object is
   dropped.
 - `ListDatabaseRoles` lists created roles and the system roles `public`,
