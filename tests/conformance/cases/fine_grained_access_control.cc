@@ -38,6 +38,7 @@
 #include "google/cloud/spanner/client.h"
 #include "google/cloud/spanner/mutations.h"
 #include "tests/common/change_streams.h"
+#include "tests/conformance/cases/instance_partitions.h"
 #include "tests/conformance/common/database_test_base.h"
 #include "grpcpp/client_context.h"
 #include "googlesql/base/status_macros.h"
@@ -1112,6 +1113,21 @@ TEST_P(FineGrainedAccessControlTest, QueuesNeedQueueAndFunctionPrivileges) {
   EXPECT_THAT(QueryAs("producer", receive_sql),
               LacksPrivileges("producer", "table function", receive_function));
   EXPECT_THAT(QueryAs("consumer", receive_sql), IsOkAndHolds(Not(IsEmpty())));
+
+  // Per-placement receive functions take the EXECUTE grant on RECEIVE_.
+  if (!in_prod_env()) {
+    GOOGLESQL_ASSERT_OK(CreateInstancePartition("fgac-queue-eu"));
+    GOOGLESQL_ASSERT_OK(UpdateSchema({Ddl(
+        "CREATE PLACEMENT eu OPTIONS (instance_partition = 'fgac-queue-eu')",
+        "CREATE PLACEMENT eu WITH (instance_partition = 'fgac-queue-eu')")}));
+    const std::string placement_receive_sql =
+        Ddl("SELECT Id FROM RECEIVE_Tasks_PLACEMENT_eu(max_batch_size => 10)",
+            "SELECT id FROM spanner.receive_tasks_placement_eu(10, NULL, NULL)");
+    EXPECT_THAT(QueryAs("reader", placement_receive_sql),
+                LacksPrivileges("reader", "table function", receive_function));
+    EXPECT_THAT(QueryAs("consumer", placement_receive_sql),
+                IsOkAndHolds(Not(IsEmpty())));
+  }
 
   const std::string renew_sql =
       Ddl("SELECT SpannerOldLeaseToken FROM RENEWLEASE_Tasks(lease_tokens => "
