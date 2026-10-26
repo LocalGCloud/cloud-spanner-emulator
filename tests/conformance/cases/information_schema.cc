@@ -41,6 +41,7 @@
 #include "common/feature_flags.h"
 #include "tests/common/scoped_feature_flags_setter.h"
 #include "tests/common/test.pb.h"
+#include "tests/conformance/cases/instance_partitions.h"
 #include "tests/conformance/common/database_test_base.h"
 #include "grpcpp/client_context.h"
 #include "google/protobuf/util/json_util.h"
@@ -5648,6 +5649,10 @@ TEST_P(InformationSchemaTest, CustomPlacementsAndPlacementOptions) {
                     "support default_leader settings.";
   }
 
+  // The emulator, like production, requires placements to reference existing
+  // instance partitions.
+  GOOGLESQL_ASSERT_OK(CreateInstancePartition("us-central1"));
+  GOOGLESQL_ASSERT_OK(CreateInstancePartition("us-west1"));
   if (GetParam() == POSTGRESQL) {
     GOOGLESQL_ASSERT_OK(UpdateSchema({
         "ALTER DATABASE db SET spanner.default_leader = 'us-east1'",

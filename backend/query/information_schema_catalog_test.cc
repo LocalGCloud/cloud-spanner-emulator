@@ -221,7 +221,9 @@ TEST(InformationSchemaCatalogTest, DefaultPlacementAlwaysListed) {
                                    &spanner_sys_catalog);
   EXPECT_THAT(ReadTable(catalog, "PLACEMENTS"),
               ElementsAre(Row{"default", "true"}));
-  EXPECT_THAT(ReadTable(catalog, "PLACEMENT_OPTIONS"), IsEmpty());
+  EXPECT_THAT(ReadTable(catalog, "PLACEMENT_OPTIONS"),
+              ElementsAre(Row{"default", "instance_partition", "STRING(MAX)",
+                              "default"}));
   EXPECT_THAT(PlacementKeyConstraints(catalog, "TABLE_CONSTRAINTS"),
               IsEmpty());
 }
@@ -239,6 +241,7 @@ TEST(InformationSchemaCatalogTest, PlacementTables) {
   EXPECT_THAT(
       ReadTable(catalog, "PLACEMENT_OPTIONS"),
       UnorderedElementsAre(
+          Row{"default", "instance_partition", "STRING(MAX)", "default"},
           Row{"eu", "instance_partition", "STRING(MAX)", "eu-partition"},
           Row{"eu", "default_leader", "STRING(MAX)", "europe-west1"},
           Row{"asia", "instance_partition", "STRING(MAX)", "asia-partition"}));
@@ -258,7 +261,9 @@ TEST(InformationSchemaCatalogTest, PGPlacementTables) {
               ElementsAre(Row{"default", "YES"}, Row{"eu", "NO"},
                           Row{"asia", "NO"}));
   EXPECT_THAT(ReadTable(catalog, "placement_options"),
-              UnorderedElementsAre(Row{"eu", "instance_partition",
+              UnorderedElementsAre(Row{"default", "instance_partition",
+                                       "character varying", "default"},
+                                   Row{"eu", "instance_partition",
                                        "character varying", "eu-partition"},
                                    Row{"eu", "default_leader",
                                        "character varying", "europe-west1"},

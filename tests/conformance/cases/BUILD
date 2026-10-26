@@ -72,6 +72,8 @@ cc_library(
         "pg_uuid.cc",
         "pg_synonyms.cc",
         "pg_views_test.cc",
+        "instance_partitions.cc",
+        "instance_partitions.h",
         "placements.cc",
         "primary_keys.cc",
         "query.cc",

@@ -1094,18 +1094,6 @@ void InformationSchemaCatalog::FillDatabaseOptionsTable() {
   }
 
   if (default_schema_->options() != nullptr &&
-      default_schema_->options()->default_leader().has_value()) {
-    specific_kvs.clear();
-    specific_kvs[kSchemaName] = DialectDefaultSchema();
-    specific_kvs[kOptionType] = String(
-        dialect_ == DatabaseDialect::POSTGRESQL ? kCharacterVarying : kString);
-    specific_kvs[kOptionName] = String(ddl::kDefaultLeaderOptionName);
-    specific_kvs[kOptionValue] =
-        String(default_schema_->options()->default_leader().value());
-    rows.push_back(GetRowFromRowKVs(table, specific_kvs));
-  }
-
-  if (default_schema_->options() != nullptr &&
       default_schema_->options()->columnar_policy().has_value()) {
     specific_kvs.clear();
     specific_kvs[kSchemaName] = DialectDefaultSchema();
@@ -1135,6 +1123,8 @@ void InformationSchemaCatalog::FillDatabaseOptionsTable() {
     rows.push_back(GetRowFromRowKVs(table, specific_kvs));
   }
 
+  // Regional settings, including default_leader, come from the stored options
+  // so that their internal aliases are listed under the public name.
   if (default_schema_->options() != nullptr) {
     for (const ddl::SetOption& option : default_schema_->options()->options()) {
       if (!option.has_string_value()) {
@@ -3823,11 +3813,30 @@ void InformationSchemaCatalog::FillPlacementsTable() {
   table->SetContents(rows);
 }
 
-// Fills the "information_schema.placement_options" table with one row for
-// each option set on a user placement.
+// Fills the "information_schema.placement_options" table. The default
+// placement lists the default instance partition and the database's
+// default_leader; user placements get one row for each option they set.
 void InformationSchemaCatalog::FillPlacementOptionsTable() {
   auto table = tables_by_name_.at(GetNameForDialect(kPlacementOptions)).get();
+  const googlesql::Value option_type = String(
+      dialect_ == DatabaseDialect::POSTGRESQL ? kCharacterVarying : kStringMax);
   std::vector<std::vector<googlesql::Value>> rows;
+  auto add_default_option = [&](absl::string_view name,
+                                absl::string_view value) {
+    absl::flat_hash_map<std::string, googlesql::Value> specific_kvs;
+    specific_kvs[kPlacementName] = String(kDefaultPlacementName);
+    specific_kvs[kOptionName] = String(name);
+    specific_kvs[kOptionType] = option_type;
+    specific_kvs[kOptionValue] = String(value);
+    rows.push_back(GetRowFromRowKVs(table, specific_kvs));
+  };
+  add_default_option(ddl::kPlacementInstancePartitionOptionName,
+                     kDefaultPlacementName);
+  if (default_schema_->options() != nullptr &&
+      default_schema_->options()->default_leader().has_value()) {
+    add_default_option(ddl::kPlacementDefaultLeaderOptionName,
+                       *default_schema_->options()->default_leader());
+  }
   for (const Placement* placement : default_schema_->placements()) {
     for (const ddl::SetOption& option : placement->options()) {
       if (option.has_null_value()) {
@@ -3836,9 +3845,7 @@ void InformationSchemaCatalog::FillPlacementOptionsTable() {
       absl::flat_hash_map<std::string, googlesql::Value> specific_kvs;
       specific_kvs[kPlacementName] = String(placement->PlacementName());
       specific_kvs[kOptionName] = String(option.option_name());
-      specific_kvs[kOptionType] = String(
-          dialect_ == DatabaseDialect::POSTGRESQL ? kCharacterVarying
-                                                  : kStringMax);
+      specific_kvs[kOptionType] = option_type;
       specific_kvs[kOptionValue] = String(PlacementOptionValue(option));
       rows.push_back(GetRowFromRowKVs(table, specific_kvs));
     }

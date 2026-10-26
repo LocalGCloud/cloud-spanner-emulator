@@ -33,6 +33,7 @@
 #include "grpcpp/create_channel.h"
 #include "tests/conformance/common/database_test_base.h"
 #include "tests/conformance/common/environment.h"
+#include "tests/conformance/cases/instance_partitions.h"
 
 namespace google {
 namespace spanner {
@@ -52,37 +53,6 @@ using ::testing::HasSubstr;
 // instance partition that exists in the database's instance.
 constexpr char kEuropePartition[] = "placement-test-eu";
 constexpr char kAsiaPartition[] = "placement-test-as";
-
-// Creates `partition_id` in the test instance unless it already exists.
-absl::Status CreateInstancePartition(const std::string& partition_id) {
-  const ConformanceTestGlobals& globals = GetConformanceTestGlobals();
-  std::shared_ptr<grpc::Channel> channel = grpc::CreateChannel(
-      globals.connection_options->get<google::cloud::EndpointOption>(),
-      globals.connection_options->get<google::cloud::GrpcCredentialOption>());
-  std::unique_ptr<instance_api::InstanceAdmin::Stub> stub =
-      instance_api::InstanceAdmin::NewStub(channel);
-
-  instance_api::CreateInstancePartitionRequest request;
-  request.set_parent(absl::StrCat("projects/", globals.project_id,
-                                  "/instances/", globals.instance_id));
-  request.set_instance_partition_id(partition_id);
-  instance_api::InstancePartition* partition =
-      request.mutable_instance_partition();
-  partition->set_config(absl::StrCat("projects/", globals.project_id,
-                                     "/instanceConfigs/emulator-config"));
-  partition->set_display_name(partition_id);
-  partition->set_node_count(1);
-
-  grpc::ClientContext context;
-  longrunning::Operation operation;
-  grpc::Status status =
-      stub->CreateInstancePartition(&context, request, &operation);
-  if (status.error_code() == grpc::StatusCode::ALREADY_EXISTS) {
-    return absl::OkStatus();
-  }
-  return absl::Status(static_cast<absl::StatusCode>(status.error_code()),
-                      status.error_message());
-}
 
 class PlacementsTest
     : public DatabaseTest,
@@ -277,6 +247,7 @@ TEST_P(PlacementsTest, InformationSchemaListsPlacements) {
             "ORDER BY placement_name, option_name"),
       IsOkAndHoldsRows({{"asia", "default_leader", "asia-east1"},
                         {"asia", "instance_partition", kAsiaPartition},
+                        {"default", "instance_partition", "default"},
                         {"europe", "instance_partition", kEuropePartition}}));
   if (!is_postgresql()) {
     EXPECT_THAT(Query("SELECT PLACEMENT_NAME, IS_DEFAULT "
