@@ -685,6 +685,8 @@ absl::Status DeleteInstance(RequestContext* ctx,
     }
     GOOGLESQL_RETURN_IF_ERROR(ctx->env()->database_manager()->DeleteDatabase(
         database->database_uri()));
+    GOOGLESQL_RETURN_IF_ERROR(ctx->env()->operation_manager()->DeleteOperations(
+        database->database_uri()));
   }
 
   GOOGLESQL_ASSIGN_OR_RETURN(
@@ -694,9 +696,15 @@ absl::Status DeleteInstance(RequestContext* ctx,
   for (const auto& partition : partitions) {
     ctx->env()->instance_partition_manager()->DeleteInstancePartition(
         partition->partition_uri());
+    GOOGLESQL_RETURN_IF_ERROR(ctx->env()->operation_manager()->DeleteOperations(
+        partition->partition_uri()));
   }
+
+  // Clean up the instance and the operations that tracked its creation.
   ctx->env()->instance_manager()->DeleteInstance(request->name());
   ctx->env()->RemoveIamPolicies(request->name());
+  GOOGLESQL_RETURN_IF_ERROR(
+      ctx->env()->operation_manager()->DeleteOperations(request->name()));
 
   databases.clear();
   for (const std::string& database_name : database_names) {

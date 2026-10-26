@@ -64,6 +64,7 @@ class DatabaseOptions : public SchemaNode {
   std::optional<bool> per_placement_routing_metadata() const {
     return per_placement_routing_metadata_;
   }
+  std::optional<std::string> default_leader() const { return default_leader_; }
 
   std::optional<int64_t> score_version() const { return score_version_; }
 
@@ -119,6 +120,8 @@ class DatabaseOptions : public SchemaNode {
   std::optional<std::string> version_retention_period_;
   // Where placement routing metadata is stored.
   std::optional<bool> per_placement_routing_metadata_;
+  // Default leader for the database.
+  std::optional<std::string> default_leader_;
   // Score version for the database.
   std::optional<int64_t> score_version_;
 };

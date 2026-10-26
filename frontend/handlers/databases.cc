@@ -846,7 +846,10 @@ absl::Status DropDatabase(RequestContext* ctx,
       backend::Database::DeletePersistentStorageDirectory(
           config::data_dir(), request->database()));
 
-  return absl::OkStatus();
+  // Clean up the operations that tracked the creation and schema updates of
+  // the database, otherwise they would be retained for the lifetime of the
+  // emulator.
+  return ctx->env()->operation_manager()->DeleteOperations(request->database());
 }
 REGISTER_GRPC_HANDLER(DatabaseAdmin, DropDatabase);
 

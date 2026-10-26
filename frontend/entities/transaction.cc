@@ -556,6 +556,7 @@ absl::StatusOr<backend::QueryResult> Transaction::ExecuteSql(
           query_mode);
     }
     case kReadWrite: {
+      GOOGLESQL_RETURN_IF_ERROR(read_write()->PrepareForQuery());
       std::optional<backend::PlacementDmlRestrictions> placement_restrictions;
       if (config::enforce_placement_dml_restrictions()) {
         // An INSERT or DELETE on a placement table must be the only statement
@@ -590,6 +591,7 @@ absl::StatusOr<backend::QueryResult> Transaction::ExecuteSql(
       return result;
     }
     case kPartitionedDml: {
+      GOOGLESQL_RETURN_IF_ERROR(read_write()->PrepareForQuery());
       auto context = backend::QueryContext{
           .schema = schema(),
           .reader = read_write(),

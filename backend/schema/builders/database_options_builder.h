@@ -83,6 +83,11 @@ class DatabaseOptions::Builder {
     return *this;
   }
 
+  Builder& set_default_leader(std::optional<std::string> default_leader) {
+    instance_->default_leader_ = default_leader;
+    return *this;
+  }
+
   Builder& set_score_version(std::optional<int64_t> score_version) {
     instance_->score_version_ = score_version;
     return *this;
@@ -129,6 +134,11 @@ class DatabaseOptions::Editor {
   Editor& set_per_placement_routing_metadata(
       std::optional<bool> per_placement_routing_metadata) {
     instance_->per_placement_routing_metadata_ = per_placement_routing_metadata;
+    return *this;
+  }
+
+  Editor& set_default_leader(std::optional<std::string> default_leader) {
+    instance_->default_leader_ = default_leader;
     return *this;
   }
 

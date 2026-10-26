@@ -95,6 +95,7 @@
 #include "backend/query/queryable_column.h"
 #include "backend/query/queryable_table.h"
 #include "backend/query/queryable_view.h"
+#include "backend/query/queue/queryable_queue_tvfs.h"
 #include "backend/schema/catalog/schema.h"
 #include "backend/schema/catalog/table.h"
 #include "backend/stats/operation_stats.h"
@@ -538,7 +539,7 @@ std::pair<Mutation, int64_t> BuildDelete(
   }
 
   Mutation mutation;
-  mutation.AddDeleteOp(table->FullName(), key_set);
+  mutation.AddDeleteOp(table->FullName(), key_set, /*origin_is_dml=*/true);
   return std::make_pair(mutation, key_set.keys().size());
 }
 
@@ -1011,6 +1012,20 @@ absl::StatusOr<std::optional<SpannerExport>> MakeSpannerExport(
   return spanner_export;
 }
 
+const QueryableQueueReceiveTvf* FindQueueReceiveTvf(
+    const googlesql::ResolvedStatement* resolved_statement) {
+  std::vector<const googlesql::ResolvedNode*> tvf_scans;
+  resolved_statement->GetDescendantsWithKinds({googlesql::RESOLVED_TVFSCAN},
+                                              &tvf_scans);
+  for (const auto* node : tvf_scans) {
+    const auto* tvf = node->GetAs<googlesql::ResolvedTVFScan>()->tvf();
+    if (tvf->Is<QueryableQueueReceiveTvf>()) {
+      return tvf->GetAs<QueryableQueueReceiveTvf>();
+    }
+  }
+  return nullptr;
+}
+
 // Uses googlesql/public/evaluator to evaluate a query statement represented by
 // a resolved AST and returns a row cursor. For an EXPORT DATA statement,
 // evaluates its query.
@@ -1042,6 +1057,18 @@ absl::StatusOr<std::unique_ptr<RowCursor>> EvaluateQuery(
   if (resolved_statement->Accept(&order_by_detector).ok() &&
       order_by_detector.has_order_by()) {
     scramble_undefined_orderings = false;
+  }
+  // Queue TVFs return messages in delivery order.
+  std::vector<const googlesql::ResolvedNode*> tvf_scans;
+  resolved_statement->GetDescendantsWithKinds({googlesql::RESOLVED_TVFSCAN},
+                                              &tvf_scans);
+  for (const auto* node : tvf_scans) {
+    const auto* tvf = node->GetAs<googlesql::ResolvedTVFScan>()->tvf();
+    if (tvf->Is<QueryableQueueReceiveTvf>() ||
+        tvf->Is<QueryableQueueRenewLeaseTvf>()) {
+      scramble_undefined_orderings = false;
+      break;
+    }
   }
 
   auto prepared_query = std::make_unique<googlesql::PreparedQuery>(
@@ -1691,6 +1718,11 @@ absl::StatusOr<QueryResult> QueryEngine::ExecuteSql(
   absl::Time execution_start_time = absl::Now();
   absl::Duration execution_start_cpu_time = ThreadCpuTime();
   if (!IsDMLStmt(analyzer_output->resolved_statement()->node_kind())) {
+    if (const QueryableQueueReceiveTvf* queue_receive_tvf =
+            FindQueueReceiveTvf(resolved_statement.get());
+        queue_receive_tvf != nullptr) {
+      queue_receive_tvf->set_metadata(normalized_query.queue_receive_metadata);
+    }
     std::unique_ptr<const googlesql::ResolvedStatement> profiled_statement;
     if (query_mode == v1::ExecuteSqlRequest::PROFILE) {
       GOOGLESQL_ASSIGN_OR_RETURN(profiled_statement,

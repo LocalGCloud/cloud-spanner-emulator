@@ -60,11 +60,11 @@ extern const char kModelEndpointsOptionName[];
 extern const char kWitnessLocationOptionName[];
 extern const char kDefaultLeaderOptionName[];
 extern const char kReadLeaseRegionsOptionName[];
+extern const char kPerPlacementRoutingMetadataOptionName[];
 extern const char kVersionRetentionPeriodOptionName[];
 extern const char kDefaultSequenceKindOptionName[];
 extern const char kDefaultTimeZoneOptionName[];
 extern const char kColumnarPolicyOptionName[];
-extern const char kPerPlacementRoutingMetadataOptionName[];
 extern const char kFulltextDictionaryTableOptionName[];
 extern const char kScoreVersionOptionName[];
 

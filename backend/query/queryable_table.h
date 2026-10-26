@@ -49,7 +49,7 @@ class QueryableTable : public googlesql::Table {
       std::optional<const googlesql::AnalyzerOptions> options = std::nullopt,
       googlesql::Catalog* catalog = nullptr,
       googlesql::TypeFactory* type_factory = nullptr, bool is_synonym = false,
-      const bool* select_for_update = nullptr);
+      const bool* select_for_update = nullptr, bool is_pg = false);
 
   std::string Name() const override {
     return std::string(SDLObjectName::GetInSchemaName(SynonymOrName()));
