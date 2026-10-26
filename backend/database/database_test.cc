@@ -38,6 +38,7 @@
 #include "backend/query/query_context.h"
 #include "backend/query/query_engine.h"
 #include "backend/schema/catalog/change_stream.h"
+#include "backend/schema/catalog/queue.h"
 #include "backend/schema/catalog/schema.h"
 #include "backend/schema/updater/schema_updater.h"
 #include "backend/stats/operation_stats.h"
@@ -63,6 +64,7 @@ namespace backend {
 namespace {
 
 using googlesql::values::Int64;
+using googlesql_base::testing::IsOkAndHolds;
 using googlesql_base::testing::StatusIs;
 
 constexpr char kDatabaseId[] = "test-db";
@@ -561,6 +563,108 @@ TEST_F(DatabaseTest, PostgreSqlUuidKeyAndValuePersistAfterReopen) {
   EXPECT_EQ(result.rows->ColumnValue(1), payload);
   EXPECT_FALSE(result.rows->Next());
   GOOGLESQL_EXPECT_OK(result.rows->Status());
+}
+
+// Sends one message to `queue` through its backing table, as the Send
+// mutation does.
+absl::Status SendQueueMessage(Database* database, const std::string& queue,
+                              int64_t id, const std::string& payload) {
+  const Queue* found = database->GetLatestSchema()->FindQueue(queue);
+  if (found == nullptr) return absl::NotFoundError(queue);
+  GOOGLESQL_ASSIGN_OR_RETURN(
+      std::unique_ptr<ReadWriteTransaction> writer,
+      database->CreateReadWriteTransaction(ReadWriteOptions(), RetryState()));
+  Mutation mutation;
+  mutation.AddSendOp(found->backing_table()->Name(), {"Id", "Payload"},
+                     {{Int64(id), googlesql::values::Bytes(payload)}});
+  GOOGLESQL_RETURN_IF_ERROR(writer->Write(mutation));
+  return writer->Commit();
+}
+
+// Returns the ids of the messages in `queue`, in id order.
+absl::StatusOr<std::vector<int64_t>> QueueMessageIds(Database* database,
+                                                     const std::string& queue) {
+  GOOGLESQL_ASSIGN_OR_RETURN(std::unique_ptr<ReadOnlyTransaction> reader,
+                   database->CreateReadOnlyTransaction(ReadOnlyOptions()));
+  GOOGLESQL_ASSIGN_OR_RETURN(
+      QueryResult result,
+      database->query_engine()->ExecuteSql(
+          Query{.sql = absl::StrCat("SELECT Id FROM ", queue, " ORDER BY Id")},
+          QueryContext{.schema = database->GetLatestSchema(),
+                       .reader = reader.get(),
+                       .is_read_only_txn = true}));
+  std::vector<int64_t> ids;
+  while (result.rows->Next()) {
+    ids.push_back(result.rows->ColumnValue(0).int64_value());
+  }
+  GOOGLESQL_RETURN_IF_ERROR(result.rows->Status());
+  return ids;
+}
+
+constexpr char kCreateQueue[] = R"(
+    CREATE QUEUE Q (
+      Id INT64 NOT NULL,
+      Payload BYTES(MAX) NOT NULL,
+    ) PRIMARY KEY (Id), OPTIONS (receive_mode = 'PULL'))";
+
+TEST_F(DatabaseTest, QueueMessagesPersistAfterReopen) {
+  ScopedDatabaseDataDir data_dir;
+  const std::vector<std::string> statements = {kCreateQueue};
+  const SchemaChangeOperation create{.statements = statements};
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(std::unique_ptr<Database> database,
+                       Database::Create(&clock_, kDatabaseId, create));
+  GOOGLESQL_ASSERT_OK(SendQueueMessage(database.get(), "Q", 1, "alpha"));
+  GOOGLESQL_ASSERT_OK(SendQueueMessage(database.get(), "Q", 2, "beta"));
+  const Database::IdCounterValues counters = database->GetIdCounterValues();
+  database.reset();  // Release LevelDB's lock before reopening the same data_dir.
+
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<Database> reopened,
+      Database::Create(&clock_, kDatabaseId,
+                       {SchemaChangeOperation{.statements = statements,
+                                              .replaying_committed_ddl = true}},
+                       counters, kDatabaseId));
+  EXPECT_THAT(QueueMessageIds(reopened.get(), "Q"),
+              IsOkAndHolds(testing::ElementsAre(1, 2)));
+  GOOGLESQL_EXPECT_OK(SendQueueMessage(reopened.get(), "Q", 3, "gamma"));
+  EXPECT_THAT(QueueMessageIds(reopened.get(), "Q"),
+              IsOkAndHolds(testing::ElementsAre(1, 2, 3)));
+}
+
+TEST_F(DatabaseTest, DroppedQueueMessagesStayDroppedAfterRecreateAndReopen) {
+  ScopedDatabaseDataDir data_dir;
+  const std::vector<std::vector<std::string>> batches = {
+      {kCreateQueue}, {"DROP QUEUE Q"}, {kCreateQueue}};
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<Database> database,
+      Database::Create(&clock_, kDatabaseId,
+                       SchemaChangeOperation{.statements = batches[0]}));
+  GOOGLESQL_ASSERT_OK(SendQueueMessage(database.get(), "Q", 1, "alpha"));
+  std::vector<SchemaChangeOperation> replay = {
+      {.statements = batches[0], .replaying_committed_ddl = true}};
+  for (int i = 1; i < batches.size(); ++i) {
+    int completed_statements = 0;
+    absl::Time commit_timestamp;
+    absl::Status backfill_status;
+    GOOGLESQL_ASSERT_OK(database->UpdateSchema(
+        SchemaChangeOperation{.statements = batches[i]}, &completed_statements,
+        &commit_timestamp, &backfill_status));
+    GOOGLESQL_ASSERT_OK(backfill_status);
+    replay.push_back({.statements = batches[i],
+                      .schema_change_timestamp = commit_timestamp,
+                      .replaying_committed_ddl = true});
+  }
+  EXPECT_THAT(QueueMessageIds(database.get(), "Q"),
+              IsOkAndHolds(testing::IsEmpty()));
+  GOOGLESQL_ASSERT_OK(SendQueueMessage(database.get(), "Q", 2, "beta"));
+  const Database::IdCounterValues counters = database->GetIdCounterValues();
+  database.reset();
+
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<Database> reopened,
+      Database::Create(&clock_, kDatabaseId, replay, counters, kDatabaseId));
+  EXPECT_THAT(QueueMessageIds(reopened.get(), "Q"),
+              IsOkAndHolds(testing::ElementsAre(2)));
 }
 
 TEST_F(DatabaseTest, SpannerSysStatisticsPersistAcrossReopen) {
