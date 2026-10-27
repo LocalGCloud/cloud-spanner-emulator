@@ -25,7 +25,7 @@ To build from source instead, use Bazel 7.6.1 (pinned in [`.bazelversion`](../.b
    docker pull agentcloud/localcloud-spanner-emulator
    ```
 
-The image can also be run without cloning the repository. Its `latest` tag can lag this checkout; use a published commit tag when you need a specific revision.
+The image can also be run without cloning the repository. Its `latest` tag can lag this checkout; use a release tag such as `0.1.3`, or a published commit tag, when you need a specific revision.
 
 ## First run
 

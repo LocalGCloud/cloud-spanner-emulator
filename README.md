@@ -21,10 +21,11 @@ to be a production database or to match Cloud Spanner's performance.
 Pull the published Docker image:
 
 ```shell
-docker pull agentcloud/localcloud-spanner-emulator
+docker pull agentcloud/localcloud-spanner-emulator          # latest
+docker pull agentcloud/localcloud-spanner-emulator:0.1.3    # a fixed release
 ```
 
-Or build the Docker image locally using the cached build script:
+Releases are listed in the [changelog](docs/CHANGELOG.md). Or build the Docker image locally using the cached build script:
 
 ```shell
 ./build.sh                         # builds and tags localcloud-spanner-emulator:local
