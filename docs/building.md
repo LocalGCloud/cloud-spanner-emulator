@@ -8,6 +8,7 @@ what you need:
 | Change code and run tests on a Mac | [Native macOS Bazel](#native-macos-bazel) | Minutes | Many hours (about 11 h observed) |
 | Linux Docker image on your machine | [`./build.sh`](#local-docker-image-buildsh) | Minutes | About 4.5 h observed (arm64, 2 jobs) |
 | Publish the multi-arch image | [GitHub Actions](#ci-github-actions) | About 1.5 to 3 h observed | Up to about 6 h with the macOS archive |
+| Publish the multi-arch image from a Mac | [Local release](#releasing-from-a-local-build) | Minutes per architecture | About 16 h observed for amd64 under Rosetta (4 jobs) |
 
 "Warm" means the Bazel caches for that path already hold compiled output.
 None of the paths can use another path's compiled output.
@@ -284,6 +285,42 @@ git push origin x.y.z
 Consumers such as LocalCloud should pin the full-SHA tag with its digest
 (`agentcloud/localcloud-spanner-emulator:<sha>@sha256:<digest>`), because
 `latest` moves.
+
+### Releasing from a local build
+
+When CI isn't an option, build each architecture with `./build.sh` and join
+the two digests into one multi-arch tag. Version 0.1.3 was published this way.
+On Apple Silicon, amd64 runs under Rosetta: in Colima, set `vmType: vz` and
+`rosetta: true`, and check that `/proc/sys/fs/binfmt_misc/rosetta` is
+`enabled` inside the VM. A cold amd64 build takes many hours, and stopping the
+VM ends the build; rerunning `./build.sh` resumes from the cache mounts.
+
+```shell
+R=agentcloud/localcloud-spanner-emulator
+SHA=$(git rev-parse HEAD)
+
+for arch in arm64 amd64; do
+  ./build.sh --skip-tests --platform=$arch
+  docker tag localcloud-spanner-emulator:local "${R}:${SHA:0:8}-${arch}"
+  docker push "${R}:${SHA:0:8}-${arch}"   # note each pushed digest
+done
+
+docker buildx imagetools create \
+  -t "${R}:${SHA}" -t "${R}:${SHA:0:7}" -t "${R}:x.y.z" -t "${R}:latest" \
+  "${R}@sha256:<arm64 digest>" "${R}@sha256:<amd64 digest>"
+docker buildx imagetools inspect "${R}:x.y.z"   # lists linux/arm64 and linux/amd64
+
+git tag -a vx.y.z -m "Release vx.y.z" "$SHA"
+git push origin vx.y.z
+```
+
+- Keep the braces in `"${R}:latest"`. In zsh, `$R:l` is the lowercase modifier,
+  so `$R:latest` expands to `…emulatoratest` and pushes to a new repository.
+- Tag the commit with a `v` prefix. A bare `x.y.z` tag starts the CI release,
+  which rebuilds and moves `latest` and `x.y.z` to new digests.
+- Each image carries its source commit in the
+  `org.opencontainers.image.revision` label; check that it matches `$SHA`
+  before pushing.
 
 ## What triggers a large rebuild
 

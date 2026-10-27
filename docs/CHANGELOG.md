@@ -5,6 +5,18 @@ releases are merged separately; the merged baseline is v1.5.59 (`d357ec1d`,
 released 2026-10-14), integrated by `323586c5`. See the
 [comparison](emulator-comparison.md).
 
+## [2026-10-27] Release 0.1.3
+
+`agentcloud/localcloud-spanner-emulator:0.1.3` (also `25c030d`, the full SHA
+and `latest`) is the multi-arch image of `25c030db`, which carries the v1.5.59
+merge below. Index `sha256:353afa1f`: `linux/arm64` `sha256:e32838e1` and
+`linux/amd64` `sha256:732eb966`. Both architectures were built locally with
+`./build.sh`, amd64 under Rosetta, and joined with `docker buildx imagetools
+create` ([procedure](building.md#releasing-from-a-local-build)). Each image
+started and served REST requests on port 9020. The arm64 image also passed
+LocalCloud's image qualification, including BigQuery `EXTERNAL_QUERY` against
+Spanner. Git tag: `v0.1.3`. `latest` was previously an arm64-only image.
+
 ## [2026-10-25] Upstream v1.5.59 merge: queues
 
 Merged upstream v1.5.59 (`d357ec1d`) with a merge commit, then fixed what the
