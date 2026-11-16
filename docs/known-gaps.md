@@ -163,9 +163,9 @@ Details and workarounds are in [Persistence](persistence.md#known-limitations).
 - Row writes aren't synced to disk. Data survives a process crash but not an
   OS crash or power loss, which can lose the most recent commits (each commit
   is still all or nothing).
-- With `--data_dir`, `PROTO` and `ENUM` columns can't hold values: a write of
-  a non-NULL value fails with `UNIMPLEMENTED` and stores nothing. Every other
-  column type is stored.
+- `PROTO` and `ENUM` columns (and arrays of them) persist across restarts with
+  `--data_dir` when resolved against the database's proto bundle; power-loss
+  durability caveats below still apply.
 - The data directory lock (`<data_dir>/.lock`, fork) is an advisory `flock`:
   it stops a second emulator process, which exits at startup naming the
   holder's PID, but not other programs that write to the directory.

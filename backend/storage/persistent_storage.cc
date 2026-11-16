@@ -288,6 +288,21 @@ absl::StatusOr<std::unique_ptr<PersistentStorage>> PersistentStorage::Create(
       new PersistentStorage(std::unique_ptr<leveldb::DB>(raw_db)));
 }
 
+void PersistentStorage::SetNamedTypeLookup(NamedTypeLookup lookup) {
+  absl::MutexLock lock(&named_type_lookup_mu_);
+  named_type_lookup_ = std::move(lookup);
+}
+
+googlesql::Value PersistentStorage::DecodeStoredValue(
+    const std::string& encoded) const {
+  NamedTypeLookup lookup;
+  {
+    absl::MutexLock lock(&named_type_lookup_mu_);
+    lookup = named_type_lookup_;
+  }
+  return DecodeValue(encoded, lookup);
+}
+
 absl::StatusOr<int64_t> PersistentStorage::CreateCheckpoint(
     const std::string& output_dir, absl::Time version_time,
     absl::Time changed_since) const {
@@ -575,7 +590,7 @@ googlesql::Value PersistentStorage::GetCellValueAtTimestamp(
       // The key at this position has timestamp >= target.
       // If it's exactly the target, use it.
       if (found_key.compare(seek_key) == 0) {
-        return DecodeValue(it->value().ToString());
+        return DecodeStoredValue(it->value().ToString());
       }
       // Otherwise the timestamp is > target, need to go to previous entry.
       it->Prev();
@@ -593,7 +608,7 @@ googlesql::Value PersistentStorage::GetCellValueAtTimestamp(
   if (it->Valid()) {
     leveldb::Slice found_key = it->key();
     if (found_key.starts_with(cell_prefix)) {
-      return DecodeValue(it->value().ToString());
+      return DecodeStoredValue(it->value().ToString());
     }
   }
 
@@ -660,7 +675,8 @@ absl::Status PersistentStorage::Lookup(
 }
 
 // Decodes a Key from the serialized __key_data__ bytes.
-static Key DecodeKeyData(const googlesql::Value& key_data) {
+static Key DecodeKeyData(const googlesql::Value& key_data,
+                         const NamedTypeLookup& lookup) {
   Key reconstructed_key;
   if (!key_data.is_valid() || key_data.is_null()) return reconstructed_key;
 
@@ -688,7 +704,7 @@ static Key DecodeKeyData(const googlesql::Value& key_data) {
     if (val_len < 0 || end - ptr < val_len) break;
     std::string encoded_val(ptr, val_len);
     ptr += val_len;
-    googlesql::Value col_val = DecodeValue(encoded_val);
+    googlesql::Value col_val = DecodeValue(encoded_val, lookup);
     reconstructed_key.AddColumn(col_val, desc, nulls_last);
   }
   return reconstructed_key;
@@ -809,7 +825,7 @@ absl::Status PersistentStorage::Read(
     for (const ColumnID& column_id : column_ids) {
       auto col_it = columns.find(column_id);
       if (col_it != columns.end()) {
-        values.emplace_back(DecodeValue(col_it->second.best_value));
+        values.emplace_back(DecodeStoredValue(col_it->second.best_value));
       } else {
         values.emplace_back(googlesql::Value());
       }
@@ -820,7 +836,12 @@ absl::Status PersistentStorage::Read(
     auto kd_it = columns.find("__key_data__");
     if (kd_it != columns.end()) {
       googlesql::Value key_data = DecodeValue(kd_it->second.best_value);
-      reconstructed_key = DecodeKeyData(key_data);
+      NamedTypeLookup lookup;
+      {
+        absl::MutexLock lock(&named_type_lookup_mu_);
+        lookup = named_type_lookup_;
+      }
+      reconstructed_key = DecodeKeyData(key_data, lookup);
     }
 
     rows.emplace_back(std::make_pair(reconstructed_key, std::move(values)));

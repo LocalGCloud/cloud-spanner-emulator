@@ -80,6 +80,9 @@ constexpr uint8_t kTagPgJsonb = 0x10;
 // followed by a type kind alone, and builds without the PG types could write
 // that form for an array with only NULL elements.
 constexpr uint8_t kTagPgArray = 0x11;
+constexpr uint8_t kTagProto = 0x12;
+constexpr uint8_t kTagEnum = 0x13;
+constexpr uint8_t kTagNamedArray = 0x14;
 
 // Little-endian encoding helpers for cross-architecture portability.
 void AppendInt64LE(std::string* out, int64_t val) {
@@ -123,10 +126,10 @@ void AppendInt32LE(std::string* out, int32_t val) {
   out->append(buf, 4);
 }
 
-void AppendLengthPrefixedString(std::string* out, const std::string& s) {
+void AppendLengthPrefixedString(std::string* out, absl::string_view s) {
   int32_t len = static_cast<int32_t>(s.size());
   AppendInt32LE(out, len);
-  out->append(s);
+  out->append(s.data(), s.size());
 }
 
 int64_t ReadInt64LE(const char* data) {
@@ -280,20 +283,50 @@ const googlesql::Type* TypeForStoredExtendedCode(int32_t code) {
 // decoder did.
 void AppendScalarType(const googlesql::Type* type, std::string* out) {
   AppendInt32LE(out, static_cast<int32_t>(type->kind()));
+  if (type->IsProto()) {
+    AppendLengthPrefixedString(out, type->AsProto()->descriptor()->full_name());
+    return;
+  }
+  if (type->IsEnum()) {
+    AppendLengthPrefixedString(
+        out, type->AsEnum()->enum_descriptor()->full_name());
+    return;
+  }
   const TypeAnnotationCode code = StoredExtendedTypeCode(type);
   if (code != TypeAnnotationCode::TYPE_ANNOTATION_CODE_UNSPECIFIED) {
     AppendInt32LE(out, static_cast<int32_t>(code));
   }
 }
 
+bool ConsumeLengthPrefixed(const char** data, size_t* bytes_left,
+                           absl::string_view* out) {
+  if (*bytes_left < sizeof(int32_t)) return false;
+  const int32_t len = ReadInt32LE(*data);
+  if (len < 0 || *bytes_left - sizeof(int32_t) < static_cast<size_t>(len)) {
+    return false;
+  }
+  *out = absl::string_view(*data + sizeof(int32_t), len);
+  *data += sizeof(int32_t) + static_cast<size_t>(len);
+  *bytes_left -= sizeof(int32_t) + static_cast<size_t>(len);
+  return true;
+}
+
 // Reads a type written by AppendScalarType and moves `data` past it. Returns
 // nullptr for a type the codec cannot name.
-const googlesql::Type* ReadScalarType(const char** data, size_t* bytes_left) {
+const googlesql::Type* ReadScalarType(const char** data, size_t* bytes_left,
+                                      const NamedTypeLookup& type_lookup) {
   if (*bytes_left < sizeof(int32_t)) return nullptr;
   const googlesql::TypeKind kind =
       static_cast<googlesql::TypeKind>(ReadInt32LE(*data));
   *data += sizeof(int32_t);
   *bytes_left -= sizeof(int32_t);
+  if (kind == googlesql::TYPE_PROTO || kind == googlesql::TYPE_ENUM) {
+    absl::string_view full_name;
+    if (!ConsumeLengthPrefixed(data, bytes_left, &full_name) || !type_lookup) {
+      return nullptr;
+    }
+    return type_lookup(full_name, kind, /*is_array=*/false);
+  }
   if (kind != googlesql::TYPE_EXTENDED) {
     return TypeForKind(kind);
   }
@@ -308,13 +341,7 @@ const googlesql::Type* ReadScalarType(const char** data, size_t* bytes_left) {
 // shorter than the length says.
 bool ReadLengthPrefixed(const char* data, size_t bytes_left,
                         absl::string_view* out) {
-  if (bytes_left < sizeof(int32_t)) return false;
-  const int32_t len = ReadInt32LE(data);
-  if (len < 0 || bytes_left - sizeof(int32_t) < static_cast<size_t>(len)) {
-    return false;
-  }
-  *out = absl::string_view(data + sizeof(int32_t), len);
-  return true;
+  return ConsumeLengthPrefixed(&data, &bytes_left, out);
 }
 
 absl::Status UnsupportedTypeError(const googlesql::Value& value) {
@@ -438,19 +465,43 @@ absl::Status AppendEncodedValue(const googlesql::Value& value,
       }
       break;
     }
+    case googlesql::TYPE_PROTO: {
+      result.push_back(static_cast<char>(kTagProto));
+      AppendLengthPrefixedString(
+          &result, value.type()->AsProto()->descriptor()->full_name());
+      AppendLengthPrefixedString(&result, std::string(value.ToCord()));
+      break;
+    }
+    case googlesql::TYPE_ENUM: {
+      result.push_back(static_cast<char>(kTagEnum));
+      AppendLengthPrefixedString(
+          &result, value.type()->AsEnum()->enum_descriptor()->full_name());
+      AppendInt32LE(&result, value.enum_value());
+      break;
+    }
     case googlesql::TYPE_ARRAY: {
       const googlesql::Type* element_type =
           value.type()->AsArray()->element_type();
-      if (ArrayTypeForElementType(element_type) == nullptr) {
-        return UnsupportedTypeError(value);
-      }
-      const TypeAnnotationCode pg_code = StoredExtendedTypeCode(element_type);
-      if (pg_code != TypeAnnotationCode::TYPE_ANNOTATION_CODE_UNSPECIFIED) {
-        result.push_back(static_cast<char>(kTagPgArray));
-        AppendInt32LE(&result, static_cast<int32_t>(pg_code));
-      } else {
-        result.push_back(static_cast<char>(kTagArray));
+      if (element_type->IsProto() || element_type->IsEnum()) {
+        result.push_back(static_cast<char>(kTagNamedArray));
         AppendInt32LE(&result, static_cast<int32_t>(element_type->kind()));
+        std::string full_name(
+            element_type->IsProto()
+                ? element_type->AsProto()->descriptor()->full_name()
+                : element_type->AsEnum()->enum_descriptor()->full_name());
+        AppendLengthPrefixedString(&result, full_name);
+      } else {
+        if (ArrayTypeForElementType(element_type) == nullptr) {
+          return UnsupportedTypeError(value);
+        }
+        const TypeAnnotationCode pg_code = StoredExtendedTypeCode(element_type);
+        if (pg_code != TypeAnnotationCode::TYPE_ANNOTATION_CODE_UNSPECIFIED) {
+          result.push_back(static_cast<char>(kTagPgArray));
+          AppendInt32LE(&result, static_cast<int32_t>(pg_code));
+        } else {
+          result.push_back(static_cast<char>(kTagArray));
+          AppendInt32LE(&result, static_cast<int32_t>(element_type->kind()));
+        }
       }
       AppendInt32LE(&result, value.num_elements());
       for (int i = 0; i < value.num_elements(); ++i) {
@@ -462,8 +513,6 @@ absl::Status AppendEncodedValue(const googlesql::Value& value,
       break;
     }
     default: {
-      // PROTO and ENUM, and types no column can have. Decoding a PROTO or an
-      // ENUM needs the database's proto bundle, which storage does not have.
       return UnsupportedTypeError(value);
     }
   }
@@ -480,6 +529,11 @@ absl::StatusOr<std::string> EncodeValue(const googlesql::Value& value) {
 }
 
 googlesql::Value DecodeValue(const std::string& encoded) {
+  return DecodeValue(encoded, nullptr);
+}
+
+googlesql::Value DecodeValue(const std::string& encoded,
+                             const NamedTypeLookup& type_lookup) {
   if (encoded.empty()) {
     return googlesql::Value();
   }
@@ -501,16 +555,28 @@ googlesql::Value DecodeValue(const std::string& encoded) {
         const char* cursor = data + sizeof(int32_t);
         size_t bytes_left = remaining - sizeof(int32_t);
         const googlesql::Type* element_type =
-            ReadScalarType(&cursor, &bytes_left);
+            ReadScalarType(&cursor, &bytes_left, type_lookup);
         if (element_type == nullptr) return googlesql::Value();
-        const googlesql::ArrayType* array_type =
-            ArrayTypeForElementType(element_type);
+        const googlesql::ArrayType* array_type = nullptr;
+        if (element_type->IsProto() || element_type->IsEnum()) {
+          if (!type_lookup) return googlesql::Value();
+          std::string full_name(
+              element_type->IsProto()
+                  ? element_type->AsProto()->descriptor()->full_name()
+                  : element_type->AsEnum()->enum_descriptor()->full_name());
+          const googlesql::Type* resolved =
+              type_lookup(full_name, element_type->kind(), /*is_array=*/true);
+          array_type = resolved ? resolved->AsArray() : nullptr;
+        } else {
+          array_type = ArrayTypeForElementType(element_type);
+        }
         if (array_type == nullptr) return googlesql::Value();
         return googlesql::values::Null(array_type);
       }
       const char* cursor = data;
       size_t bytes_left = remaining;
-      const googlesql::Type* type = ReadScalarType(&cursor, &bytes_left);
+      const googlesql::Type* type =
+          ReadScalarType(&cursor, &bytes_left, type_lookup);
       if (type == nullptr) return googlesql::Value();
       return googlesql::values::Null(type);
     }
@@ -624,24 +690,80 @@ googlesql::Value DecodeValue(const std::string& encoded) {
       return CreatePgJsonbValueFromNormalized(absl::Cord(normalized));
     }
 
-    case kTagArray:
-    case kTagPgArray: {
-      if (remaining < 8) return googlesql::Value();
-      const int32_t element_code = ReadInt32LE(data);
-      const googlesql::Type* element_type =
-          tag == kTagPgArray
-              ? TypeForStoredExtendedCode(element_code)
-              : TypeForKind(static_cast<googlesql::TypeKind>(element_code));
-      if (element_type == nullptr) return googlesql::Value();
-      const googlesql::ArrayType* array_type =
-          ArrayTypeForElementType(element_type);
-      if (array_type == nullptr) return googlesql::Value();
-      data += sizeof(int32_t);
-      size_t bytes_left = remaining - sizeof(int32_t);
+    case kTagProto: {
+      const char* cursor = data;
+      size_t bytes_left = remaining;
+      absl::string_view full_name;
+      absl::string_view proto_bytes;
+      if (!ConsumeLengthPrefixed(&cursor, &bytes_left, &full_name) ||
+          !ConsumeLengthPrefixed(&cursor, &bytes_left, &proto_bytes) ||
+          !type_lookup) {
+        return googlesql::Value();
+      }
+      const googlesql::Type* type =
+          type_lookup(full_name, googlesql::TYPE_PROTO, /*is_array=*/false);
+      if (type == nullptr || !type->IsProto()) return googlesql::Value();
+      return googlesql::values::Proto(type->AsProto(), absl::Cord(proto_bytes));
+    }
 
-      int32_t num_elements = ReadInt32LE(data);
+    case kTagEnum: {
+      const char* cursor = data;
+      size_t bytes_left = remaining;
+      absl::string_view full_name;
+      if (!ConsumeLengthPrefixed(&cursor, &bytes_left, &full_name) ||
+          bytes_left < sizeof(int32_t) || !type_lookup) {
+        return googlesql::Value();
+      }
+      int32_t enum_val = ReadInt32LE(cursor);
+      const googlesql::Type* type =
+          type_lookup(full_name, googlesql::TYPE_ENUM, /*is_array=*/false);
+      if (type == nullptr || !type->IsEnum()) return googlesql::Value();
+      return googlesql::values::Enum(type->AsEnum(), enum_val);
+    }
+
+    case kTagArray:
+    case kTagPgArray:
+    case kTagNamedArray: {
+      const googlesql::Type* element_type = nullptr;
+      const googlesql::ArrayType* array_type = nullptr;
+      const char* cursor = data;
+      size_t bytes_left = remaining;
+      if (tag == kTagNamedArray) {
+        if (bytes_left < sizeof(int32_t)) return googlesql::Value();
+        const googlesql::TypeKind elem_kind =
+            static_cast<googlesql::TypeKind>(ReadInt32LE(cursor));
+        cursor += sizeof(int32_t);
+        bytes_left -= sizeof(int32_t);
+        absl::string_view full_name;
+        if (!ConsumeLengthPrefixed(&cursor, &bytes_left, &full_name) ||
+            !type_lookup) {
+          return googlesql::Value();
+        }
+        element_type = type_lookup(full_name, elem_kind, /*is_array=*/false);
+        const googlesql::Type* arr =
+            type_lookup(full_name, elem_kind, /*is_array=*/true);
+        if (element_type == nullptr || arr == nullptr || !arr->IsArray()) {
+          return googlesql::Value();
+        }
+        array_type = arr->AsArray();
+      } else {
+        if (bytes_left < sizeof(int32_t)) return googlesql::Value();
+        const int32_t element_code = ReadInt32LE(cursor);
+        cursor += sizeof(int32_t);
+        bytes_left -= sizeof(int32_t);
+        element_type =
+            tag == kTagPgArray
+                ? TypeForStoredExtendedCode(element_code)
+                : TypeForKind(static_cast<googlesql::TypeKind>(element_code));
+        if (element_type == nullptr) return googlesql::Value();
+        array_type = ArrayTypeForElementType(element_type);
+        if (array_type == nullptr) return googlesql::Value();
+      }
+
+      if (bytes_left < sizeof(int32_t)) return googlesql::Value();
+      int32_t num_elements = ReadInt32LE(cursor);
       if (num_elements < 0) return googlesql::Value();
-      data += sizeof(int32_t);
+      cursor += sizeof(int32_t);
       bytes_left -= sizeof(int32_t);
       // Every element takes at least its 4-byte length.
       if (static_cast<size_t>(num_elements) > bytes_left / sizeof(int32_t)) {
@@ -652,19 +774,20 @@ googlesql::Value DecodeValue(const std::string& encoded) {
       elements.reserve(num_elements);
       for (int i = 0; i < num_elements; ++i) {
         if (bytes_left < 4) return googlesql::Value();
-        int32_t len = ReadInt32LE(data);
+        int32_t len = ReadInt32LE(cursor);
         if (len < 0) return googlesql::Value();
-        data += sizeof(int32_t);
+        cursor += sizeof(int32_t);
         bytes_left -= sizeof(int32_t);
         if (bytes_left < static_cast<size_t>(len)) return googlesql::Value();
 
-        googlesql::Value element = DecodeValue(std::string(data, len));
+        googlesql::Value element =
+            DecodeValue(std::string(cursor, len), type_lookup);
         if (!element.is_valid()) return googlesql::Value();
         if (!element.is_null() && !element.type()->Equals(element_type)) {
           return googlesql::Value();
         }
         elements.push_back(std::move(element));
-        data += len;
+        cursor += len;
         bytes_left -= len;
       }
 

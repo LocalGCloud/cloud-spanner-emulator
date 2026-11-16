@@ -26,6 +26,7 @@
 #include "backend/datamodel/key.h"
 #include "backend/datamodel/key_range.h"
 #include "backend/storage/iterator.h"
+#include "backend/storage/value_codec.h"
 #include "absl/status/status.h"
 
 namespace google {
@@ -115,6 +116,9 @@ class Storage {
 
   virtual void MarkDroppedColumn(absl::Time timestamp, TableID dropped_table_id,
                                  ColumnID dropped_column_id) = 0;
+
+  // Installs a resolver used when decoding persisted PROTO and ENUM values.
+  virtual void SetNamedTypeLookup(NamedTypeLookup lookup) {}
 };
 
 }  // namespace backend

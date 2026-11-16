@@ -81,11 +81,11 @@ emulator_main --host_port=localhost:9010 --data_dir=/path/to/data
 UUID keys and values persist with `--data_dir`; a native gRPC process-restart
 test covers PostgreSQL UUID rows and typed reads after restart.
 
-Rows keep values of every column type except `PROTO` and `ENUM` (see
-[Known limitations](#known-limitations)). That includes `TOKENLIST` columns
-of full-text search tables and PostgreSQL `numeric` and `jsonb` columns, and
-arrays of the PostgreSQL types. Before 2026-10-12 the first write of a row
-with one of those three types ended the emulator process.
+Rows keep values of every column type, including `PROTO`, `ENUM`,
+`ARRAY<PROTO>`, `ARRAY<ENUM>`, `TOKENLIST` columns of full-text search tables,
+and PostgreSQL `numeric` and `jsonb` columns (and arrays of PostgreSQL types).
+Before 2026-10-12 the first write of a row with `TOKENLIST`, `numeric`, or
+`jsonb` ended the emulator process.
 
 An instance created with neither a node count nor processing units is saved
 with both at zero and loads like any other instance. Before 2026-10-12 the
@@ -416,9 +416,8 @@ whole emulator:
   when a minute interval ends and on `SIGTERM` or `SIGINT`, so a crash or
   `SIGKILL` loses the statistics recorded since the last save. Backups don't
   carry them.
-- **`PROTO` and `ENUM` columns can't hold values.** Writing a non-NULL value
-  to one fails that write with `UNIMPLEMENTED`; nothing of the commit is
-  stored and the emulator keeps running. Rows whose `PROTO` and `ENUM` columns
-  are NULL are stored. Reading these values back needs the database's proto
-  bundle, which row storage doesn't have. Without `--data_dir` they work.
+- **`PROTO` and `ENUM` columns persist using the database's proto bundle.**
+  Non-NULL `PROTO`, `ENUM`, `ARRAY<PROTO>`, and `ARRAY<ENUM>` values as well as
+  typed NULLs are encoded by message/enum full name and resolved against the
+  database's proto bundle when read back after a restart with `--data_dir`.
 - **Downgrades aren't supported** once a newer build has saved the directory.

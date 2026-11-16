@@ -42,6 +42,7 @@ cc_library(
     ],
     deps = [
         ":iterator",
+        ":value_codec",
         "//backend/common:ids",
         "//backend/datamodel:key",
         "//backend/datamodel:key_range",

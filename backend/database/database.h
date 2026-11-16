@@ -135,6 +135,8 @@ class Database {
       absl::Time version_time = absl::InfiniteFuture(),
       absl::Time changed_since = absl::InfiniteFuture()) const;
 
+  ~Database();
+
   // Creates a read only transaction attached to this database.
   absl::StatusOr<std::unique_ptr<ReadOnlyTransaction>>
   CreateReadOnlyTransaction(const ReadOnlyOptions& options);
@@ -280,6 +282,7 @@ class Database {
   std::unique_ptr<LockManager> lock_manager_;
 
   // Type factory used for all GoogleSQL operations on this database.
+  mutable absl::Mutex type_lookup_mu_;
   std::unique_ptr<googlesql::TypeFactory> type_factory_;
 
   // Versioned catalog of this database.

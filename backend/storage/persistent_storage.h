@@ -123,6 +123,9 @@ class PersistentStorage : public Storage {
                          ColumnID dropped_column_id) override
       ABSL_LOCKS_EXCLUDED(mu_);
 
+  void SetNamedTypeLookup(NamedTypeLookup lookup) override
+      ABSL_LOCKS_EXCLUDED(named_type_lookup_mu_);
+
   // Installs a callback that the write worker calls with the LevelDB keys of
   // each batch before writing it. A non-OK status is returned for that batch
   // instead of writing it. Intended only for tests.
@@ -249,6 +252,12 @@ class PersistentStorage : public Storage {
   mutable absl::Mutex version_retention_period_mu_ ABSL_ACQUIRED_AFTER(mu_);
   absl::Duration version_retention_period_
       ABSL_GUARDED_BY(version_retention_period_mu_) = absl::Hours(1);
+
+  mutable absl::Mutex named_type_lookup_mu_;
+  NamedTypeLookup named_type_lookup_ ABSL_GUARDED_BY(named_type_lookup_mu_);
+
+  googlesql::Value DecodeStoredValue(const std::string& encoded) const
+      ABSL_LOCKS_EXCLUDED(named_type_lookup_mu_);
 };
 
 }  // namespace backend

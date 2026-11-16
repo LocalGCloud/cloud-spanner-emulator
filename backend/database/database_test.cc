@@ -565,6 +565,102 @@ TEST_F(DatabaseTest, PostgreSqlUuidKeyAndValuePersistAfterReopen) {
   GOOGLESQL_EXPECT_OK(result.rows->Status());
 }
 
+TEST_F(DatabaseTest, ProtoAndEnumValuesPersistAfterReopen) {
+  ScopedDatabaseDataDir data_dir;
+  google::protobuf::FileDescriptorSet descriptor_set;
+  ::emulator::tests::common::Simple::descriptor()->file()->CopyTo(
+      descriptor_set.add_file());
+  const std::string descriptor_bytes = descriptor_set.SerializeAsString();
+
+  const std::vector<std::string> statements = {
+      "CREATE PROTO BUNDLE ("
+      "emulator.tests.common.Simple, "
+      "emulator.tests.common.TestEnum)",
+      "CREATE TABLE proto_enum_values ("
+      "id INT64 NOT NULL, "
+      "msg emulator.tests.common.Simple, "
+      "kind emulator.tests.common.TestEnum, "
+      "msgs ARRAY<emulator.tests.common.Simple>, "
+      "kinds ARRAY<emulator.tests.common.TestEnum>, "
+      "null_msg emulator.tests.common.Simple, "
+      "null_kind emulator.tests.common.TestEnum"
+      ") PRIMARY KEY (id)",
+  };
+  const SchemaChangeOperation schema_operation{
+      .statements = statements,
+      .proto_descriptor_bytes = descriptor_bytes,
+  };
+
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<Database> database,
+      Database::Create(&clock_, kDatabaseId, schema_operation));
+
+  const auto* table = database->GetLatestSchema()->FindTable("proto_enum_values");
+  ASSERT_NE(table, nullptr);
+  const googlesql::Type* proto_type = table->FindColumn("msg")->GetType();
+  const googlesql::Type* enum_type = table->FindColumn("kind")->GetType();
+  const googlesql::Type* proto_arr_type = table->FindColumn("msgs")->GetType();
+  const googlesql::Type* enum_arr_type = table->FindColumn("kinds")->GetType();
+
+  ::emulator::tests::common::Simple msg;
+  msg.set_field("persisted");
+  msg.add_int64_arr(7);
+  msg.add_int64_arr(9);
+  const googlesql::Value proto_val =
+      googlesql::Value::Proto(proto_type->AsProto(), absl::Cord(msg.SerializeAsString()));
+  const googlesql::Value enum_val = googlesql::Value::Enum(enum_type->AsEnum(), 2);
+  const googlesql::Value proto_arr = googlesql::Value::Array(
+      proto_arr_type->AsArray(), {proto_val});
+  const googlesql::Value enum_arr = googlesql::Value::Array(
+      enum_arr_type->AsArray(),
+      {googlesql::Value::Enum(enum_type->AsEnum(), 1),
+       googlesql::Value::Enum(enum_type->AsEnum(), 3)});
+
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<ReadWriteTransaction> writer,
+      database->CreateReadWriteTransaction(ReadWriteOptions(), RetryState()));
+  Mutation mutation;
+  mutation.AddWriteOp(
+      MutationOpType::kInsert, "proto_enum_values",
+      {"id", "msg", "kind", "msgs", "kinds", "null_msg", "null_kind"},
+      {{Int64(1), proto_val, enum_val, proto_arr, enum_arr,
+        googlesql::values::Null(proto_type),
+        googlesql::values::Null(enum_type)}});
+  GOOGLESQL_ASSERT_OK(writer->Write(mutation));
+  GOOGLESQL_ASSERT_OK(writer->Commit());
+  writer.reset();
+
+  const Database::IdCounterValues counters = database->GetIdCounterValues();
+  database.reset();  // Release LevelDB's lock before reopening the same data_dir.
+
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<Database> reopened,
+      Database::Create(&clock_, kDatabaseId, schema_operation, counters));
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<ReadOnlyTransaction> reader,
+      reopened->CreateReadOnlyTransaction(ReadOnlyOptions()));
+
+  ReadArg read_arg;
+  read_arg.table = "proto_enum_values";
+  read_arg.key_set = KeySet(Key({Int64(1)}));
+  read_arg.columns = {"id", "msg", "kind", "msgs", "kinds", "null_msg", "null_kind"};
+  std::unique_ptr<RowCursor> rows;
+  GOOGLESQL_ASSERT_OK(reader->Read(read_arg, &rows));
+  ASSERT_TRUE(rows->Next());
+  EXPECT_EQ(rows->ColumnValue(0), Int64(1));
+  EXPECT_EQ(rows->ColumnValue(1).ToCord(), proto_val.ToCord());
+  EXPECT_EQ(rows->ColumnValue(2).enum_value(), 2);
+  ASSERT_EQ(rows->ColumnValue(3).num_elements(), 1);
+  EXPECT_EQ(rows->ColumnValue(3).element(0).ToCord(), proto_val.ToCord());
+  ASSERT_EQ(rows->ColumnValue(4).num_elements(), 2);
+  EXPECT_EQ(rows->ColumnValue(4).element(0).enum_value(), 1);
+  EXPECT_EQ(rows->ColumnValue(4).element(1).enum_value(), 3);
+  EXPECT_TRUE(rows->ColumnValue(5).is_null());
+  EXPECT_TRUE(rows->ColumnValue(6).is_null());
+  EXPECT_FALSE(rows->Next());
+  GOOGLESQL_EXPECT_OK(rows->Status());
+}
+
 // Sends one message to `queue` through its backing table, as the Send
 // mutation does.
 absl::Status SendQueueMessage(Database* database, const std::string& queue,

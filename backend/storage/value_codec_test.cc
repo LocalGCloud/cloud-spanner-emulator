@@ -280,8 +280,6 @@ TEST(ValueCodecTest, TypesWithoutAnEncodingAreErrorsNotCrashes) {
                                  CreatePgOidValue(42));
 
   const std::vector<googlesql::Value> values = {
-      googlesql::values::Enum(enum_type, googlesql::TYPE_INT64),
-      googlesql::Value::EmptyArray(enum_array_type),
       googlesql::values::Int32(7),
       oid,
   };
@@ -295,20 +293,72 @@ TEST(ValueCodecTest, TypesWithoutAnEncodingAreErrorsNotCrashes) {
   }
 }
 
-// A NULL needs no value bytes, so it is stored for every type. Where the codec
-// cannot name the type it reads back as the invalid value, like a column that
-// was never written.
-TEST(ValueCodecTest, NullsOfTypesWithoutAnEncodingAreStored) {
+TEST(ValueCodecTest, ProtoAndEnumRoundTripWithLookupAndDecodeInvalidWithout) {
   googlesql::TypeFactory type_factory;
   const googlesql::EnumType* enum_type = nullptr;
   GOOGLESQL_ASSERT_OK(
       type_factory.MakeEnumType(googlesql::TypeKind_descriptor(), &enum_type));
   const googlesql::ArrayType* enum_array_type = nullptr;
   GOOGLESQL_ASSERT_OK(type_factory.MakeArrayType(enum_type, &enum_array_type));
+  const googlesql::ProtoType* proto_type = nullptr;
+  GOOGLESQL_ASSERT_OK(type_factory.MakeProtoType(
+      google::spanner::v1::Type::descriptor(), &proto_type));
+  const googlesql::ArrayType* proto_array_type = nullptr;
+  GOOGLESQL_ASSERT_OK(
+      type_factory.MakeArrayType(proto_type, &proto_array_type));
+
+  google::spanner::v1::Type msg;
+  msg.set_code(google::spanner::v1::STRING);
+  const googlesql::Value proto_val =
+      googlesql::values::Proto(proto_type, absl::Cord(msg.SerializeAsString()));
+  const googlesql::Value enum_val =
+      googlesql::values::Enum(enum_type, googlesql::TYPE_INT64);
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      const googlesql::Value enum_arr,
+      googlesql::Value::MakeArray(
+          enum_array_type,
+          {enum_val, googlesql::values::Null(enum_type)}));
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      const googlesql::Value proto_arr,
+      googlesql::Value::MakeArray(
+          proto_array_type,
+          {proto_val, googlesql::values::Null(proto_type)}));
+
+  NamedTypeLookup lookup = [&](absl::string_view full_name,
+                               googlesql::TypeKind kind,
+                               bool is_array) -> const googlesql::Type* {
+    if (kind == googlesql::TYPE_ENUM &&
+        full_name == enum_type->enum_descriptor()->full_name()) {
+      return is_array ? static_cast<const googlesql::Type*>(enum_array_type)
+                      : enum_type;
+    }
+    if (kind == googlesql::TYPE_PROTO &&
+        full_name == proto_type->descriptor()->full_name()) {
+      return is_array ? static_cast<const googlesql::Type*>(proto_array_type)
+                      : proto_type;
+    }
+    return nullptr;
+  };
 
   for (const googlesql::Value& value :
-       {googlesql::values::Null(enum_type),
-        googlesql::values::Null(enum_array_type), NullPgOid()}) {
+       {enum_val, proto_val, enum_arr, proto_arr,
+        googlesql::Value::EmptyArray(enum_array_type),
+        googlesql::values::Null(enum_type),
+        googlesql::values::Null(enum_array_type),
+        googlesql::values::Null(proto_type),
+        googlesql::values::Null(proto_array_type)}) {
+    GOOGLESQL_ASSERT_OK_AND_ASSIGN(const std::string encoded,
+                                   EncodeValue(value));
+    EXPECT_EQ(DecodeValue(encoded, lookup), value) << value.DebugString();
+    EXPECT_FALSE(DecodeValue(encoded).is_valid()) << value.DebugString();
+  }
+}
+
+// A NULL needs no value bytes, so it is stored for every type. Where the codec
+// cannot name the type it reads back as the invalid value, like a column that
+// was never written.
+TEST(ValueCodecTest, NullsOfTypesWithoutAnEncodingAreStored) {
+  for (const googlesql::Value& value : {NullPgOid()}) {
     const absl::StatusOr<std::string> encoded = EncodeValue(value);
     ASSERT_TRUE(encoded.ok()) << encoded.status();
     EXPECT_FALSE(DecodeValue(*encoded).is_valid()) << value.DebugString();

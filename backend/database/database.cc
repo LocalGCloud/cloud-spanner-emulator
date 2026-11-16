@@ -108,6 +108,12 @@ LockConflict MakeLockConflict(TransactionID requester,
 Database::Database()
     : transaction_id_generator_(absl::ToUnixMicros(absl::Now())) {}
 
+Database::~Database() {
+  if (storage_ != nullptr) {
+    storage_->SetNamedTypeLookup(nullptr);
+  }
+}
+
 absl::StatusOr<std::unique_ptr<Database>> Database::Create(
     Clock* clock, std::string_view database_id,
     const SchemaChangeOperation& schema_change_operation) {
@@ -271,6 +277,46 @@ absl::StatusOr<std::unique_ptr<Database>> Database::Create(
       database->change_stream_id_generator_.current_value()) {
     database->change_stream_id_generator_.Seed(id_counters.change_stream_id);
   }
+
+  database->storage_->SetNamedTypeLookup(
+      [mu = &database->type_lookup_mu_,
+       catalog = database->versioned_catalog_.get(),
+       type_factory = database->type_factory_.get()](
+          absl::string_view full_name, googlesql::TypeKind kind,
+          bool is_array) -> const googlesql::Type* {
+        if (catalog == nullptr || type_factory == nullptr) return nullptr;
+        const Schema* schema = catalog->GetLatestSchema();
+        if (schema == nullptr || schema->proto_bundle() == nullptr) {
+          return nullptr;
+        }
+        absl::MutexLock lock(mu);
+        const googlesql::Type* scalar = nullptr;
+        if (kind == googlesql::TYPE_PROTO) {
+          auto desc = schema->proto_bundle()->GetTypeDescriptor(full_name);
+          if (!desc.ok()) return nullptr;
+          const googlesql::ProtoType* proto_type = nullptr;
+          if (!type_factory->MakeProtoType(*desc, &proto_type).ok()) {
+            return nullptr;
+          }
+          scalar = proto_type;
+        } else if (kind == googlesql::TYPE_ENUM) {
+          auto desc = schema->proto_bundle()->GetEnumTypeDescriptor(full_name);
+          if (!desc.ok()) return nullptr;
+          const googlesql::EnumType* enum_type = nullptr;
+          if (!type_factory->MakeEnumType(*desc, &enum_type).ok()) {
+            return nullptr;
+          }
+          scalar = enum_type;
+        } else {
+          return nullptr;
+        }
+        if (!is_array) return scalar;
+        const googlesql::ArrayType* array_type = nullptr;
+        if (!type_factory->MakeArrayType(scalar, &array_type).ok()) {
+          return nullptr;
+        }
+        return array_type;
+      });
 
   database->query_engine_ = std::make_unique<QueryEngine>(
       database->type_factory_.get(),
