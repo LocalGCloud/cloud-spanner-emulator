@@ -18,9 +18,10 @@ Jump to the [checklist metrics](#checklist-metrics) or the
   [`d357ec1d`](https://github.com/GoogleCloudPlatform/cloud-spanner-emulator/tree/d357ec1d2b08ae92ce1da4c5078de82fda0c07ab).
   This pinned implementation is comparison evidence, not the feature baseline.
   The column does not describe an unversioned `latest` image or later releases.
-- **Extended emulator column:** functional source at `5a33e3f3` on
-  `jay-spanner-extended` (the upstream v1.5.59 merge and its follow-ups),
-  followed by documentation-only changes. Coverage is for
+- **Extended emulator column:** functional source at `33e4688c` on
+  `jay-spanner-extended` (the upstream v1.5.59 merge and its follow-ups,
+  including durable `PROTO`/`ENUM`/typed-`NULL` storage), followed by
+  documentation-only changes. Coverage is for
   the stated local development scope, not production operational equivalence.
 - **Scope:** the tracked production feature subset, including individual RPCs,
   types, SQL functions, DDL operations and documented behaviors. It is not a full
