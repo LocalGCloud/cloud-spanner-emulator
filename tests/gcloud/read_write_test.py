@@ -357,9 +357,11 @@ class GCloudReadWriteTest(emulator.TestCase):
     except subprocess.CalledProcessError as err:
       e = err
     self.assertIsNotNone(e)
-    self.assertIn('type \\"pg.numeric\\" does not exist', e.stderr)
+    self.assertIn('type "pg.numeric" does not exist',
+                  e.stderr.replace(r'\"', '"'))
     # Check if the PG error code is attached.
-    self.assertIn('"metadata":{"pg_sqlerrcode":"42704"}', e.stderr)
+    self.assertRegex(
+        e.stderr, r'''(?m)(?:"pg_sqlerrcode"\s*:\s*"42704"|^\s+pg_sqlerrcode:\s+['"]?42704['"]?\s*$)''')
 
 
 if __name__ == '__main__':

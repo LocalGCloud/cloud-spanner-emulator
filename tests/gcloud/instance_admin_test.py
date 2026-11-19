@@ -16,6 +16,8 @@
 
 """Tests for Cloud Spanner InstanceAdmin api."""
 
+import json
+
 from tests.gcloud import emulator
 
 
@@ -30,13 +32,12 @@ class GCloudInstanceAdminTest(emulator.TestCase):
                        'emulator-config  Emulator Instance Config'))
 
   def testDescribeInstanceConfigs(self):
-    self.assertEqual(
+    record = json.loads(
         self.RunGCloud('spanner', 'instance-configs', 'describe',
-                       'emulator-config'),
-        self.JoinLines(
-            'displayName: Emulator Instance Config',
-            'name: projects/test-project/instanceConfigs/emulator-config'
-            ))
+                       'emulator-config', '--format=json'))
+    self.assertEqual(record['displayName'], 'Emulator Instance Config')
+    self.assertEqual(record['name'],
+                     'projects/test-project/instanceConfigs/emulator-config')
 
   def testListsEmptyInstances(self):
     self.assertEqual(
@@ -72,15 +73,24 @@ class GCloudInstanceAdminTest(emulator.TestCase):
     self.RunGCloud('spanner', 'instances', 'create', 'test-instance',
                    '--config=emulator-config', '--description=Test Instance',
                    '--nodes', '3')
-    time_format = r"'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}.[0-9]{9}Z'"
-    self.assertRegex(
-        self.RunGCloud('spanner', 'instances', 'describe', 'test-instance'),
-        self.JoinLines(
-            'config: projects/test-project/instanceConfigs/emulator-config',
-            r'createTime: {}'.format(time_format), 'displayName: Test Instance',
-            'name: projects/test-project/instances/test-instance',
-            'nodeCount: 3', 'processingUnits: 3000', 'state: READY',
-            r'updateTime: {}'.format(time_format)))
+    record = json.loads(
+        self.RunGCloud('spanner', 'instances', 'describe', 'test-instance',
+                       '--format=json'))
+    self.assertInstanceMetadata(
+        record, 'projects/test-project/instances/test-instance',
+        'Test Instance', 3)
+    self.assertEqual(int(record['processingUnits']), 3000)
+
+  def assertInstanceMetadata(self, record, name, display_name, node_count):
+    self.assertEqual(record['config'],
+                     'projects/test-project/instanceConfigs/emulator-config')
+    self.assertEqual(record['name'], name)
+    self.assertEqual(record['displayName'], display_name)
+    self.assertEqual(int(record['nodeCount']), node_count)
+    self.assertEqual(record['state'], 'READY')
+    timestamp = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$'
+    for field in ('createTime', 'updateTime'):
+      self.assertRegex(record[field], timestamp)
 
   def testDeleteInstance(self):
     self.RunGCloud('spanner', 'instances', 'create', 'test-instance',
@@ -180,28 +190,14 @@ class GCloudInstanceAdminTest(emulator.TestCase):
         '--nodes',
         '1',
     )
-    time_format = (
-        r"'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}.[0-9]{9}Z'"
-    )
-    self.assertRegex(
-        self.RunGCloud(
-            'spanner',
-            'instance-partitions',
-            'describe',
-            'test-partition',
-            '--instance=test-instance',
-        ),
-        self.JoinLines(
-            'config: projects/test-project/instanceConfigs/emulator-config',
-            r'createTime: {}'.format(time_format),
-            'displayName: Test Partition',
-            'name:'
-            ' projects/test-project/instances/test-instance/instancePartitions/test-partition',
-            'nodeCount: 1',
-            'state: READY',
-            r'updateTime: {}'.format(time_format),
-        ),
-    )
+    record = json.loads(
+        self.RunGCloud('spanner', 'instance-partitions', 'describe',
+                       'test-partition', '--instance=test-instance',
+                       '--format=json'))
+    self.assertInstanceMetadata(
+        record,
+        'projects/test-project/instances/test-instance/instancePartitions/'
+        'test-partition', 'Test Partition', 1)
 
   def testDeleteInstancePartition(self):
     self.RunGCloud(

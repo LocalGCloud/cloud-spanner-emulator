@@ -16,11 +16,23 @@
 
 """Tests for Cloud Spanner DatabaseAdmin api."""
 
+import json
+
 from tests.gcloud import emulator
 from bazel_tools.tools.python.runfiles import runfiles
 
 
 class GCloudDatabaseAdminTest(emulator.TestCase):
+
+  def assertDatabaseReady(self):
+    record = json.loads(
+        self.RunGCloud('spanner', 'databases', 'describe', 'test-database',
+                       '--instance=test-instance', '--format=json'))
+    self.assertEqual(record['databaseDialect'], 'GOOGLE_STANDARD_SQL')
+    self.assertEqual(
+        record['name'],
+        'projects/test-project/instances/test-instance/databases/test-database')
+    self.assertEqual(record['state'], 'READY')
 
   def testCreateDatabase(self):
     # Create an instance.
@@ -31,22 +43,7 @@ class GCloudDatabaseAdminTest(emulator.TestCase):
     self.assertEqual(
         self.RunGCloud('spanner', 'databases', 'create', 'test-database',
                        '--instance=test-instance'), self.JoinLines(''))
-    # Describe the database.
-    self.assertEqual(
-        self.RunGCloud(
-            'spanner',
-            'databases',
-            'describe',
-            'test-database',
-            '--instance=test-instance',
-        ),
-        self.JoinLines(
-            'databaseDialect: GOOGLE_STANDARD_SQL',
-            'name: projects/test-project/instances/test-instance/'
-            'databases/test-database',
-            'state: READY',
-        ),
-    )
+    self.assertDatabaseReady()
 
   def testCreateDatabaseWithProtoDescriptor(self):
     r = runfiles.Create()
@@ -61,22 +58,7 @@ class GCloudDatabaseAdminTest(emulator.TestCase):
         self.RunGCloud('spanner', 'databases', 'create', 'test-database',
                        '--instance=test-instance', proto_file),
         self.JoinLines(''))
-    # Describe the database.
-    self.assertEqual(
-        self.RunGCloud(
-            'spanner',
-            'databases',
-            'describe',
-            'test-database',
-            '--instance=test-instance',
-        ),
-        self.JoinLines(
-            'databaseDialect: GOOGLE_STANDARD_SQL',
-            'name: projects/test-project/instances/test-instance/'
-            'databases/test-database',
-            'state: READY',
-        ),
-    )
+    self.assertDatabaseReady()
 
   def testListsEmptyDatabases(self):
     # Create an instance.
@@ -97,41 +79,14 @@ class GCloudDatabaseAdminTest(emulator.TestCase):
     self.assertEqual(
         self.RunGCloud('spanner', 'databases', 'create', 'test-database',
                        '--instance=test-instance'), self.JoinLines(''))
-    # List the databases.
-    # TODO : Remove version check after GCloud version is updated.
-    if self.GCloudVersion() < 328:
-      self.assertEqual(
-          self.RunGCloud('spanner', 'databases', 'list',
-                         '--instance=test-instance'),
-          self.JoinLines(
-              'NAME           STATE',
-              'test-database  READY'))
-    elif self.GCloudVersion() < 425:
-      self.assertEqual(
-          self.RunGCloud(
-              'spanner', 'databases', 'list', '--instance=test-instance'
-          ),
-          self.JoinLines(
-              (
-                  'NAME           STATE  VERSION_RETENTION_PERIOD '
-                  ' EARLIEST_VERSION_TIME  KMS_KEY_NAME'
-              ),
-              'test-database  READY',
-          ),
-      )
-    else:
-      self.assertEqual(
-          self.RunGCloud(
-              'spanner', 'databases', 'list', '--instance=test-instance'
-          ),
-          self.JoinLines(
-              (
-                  'NAME           STATE  VERSION_RETENTION_PERIOD '
-                  ' EARLIEST_VERSION_TIME  KMS_KEY_NAME  ENABLE_DROP_PROTECTION'
-              ),
-              'test-database  READY',
-          ),
-      )
+    records = json.loads(
+        self.RunGCloud('spanner', 'databases', 'list',
+                       '--instance=test-instance', '--format=json'))
+    self.assertEqual(len(records), 1)
+    self.assertEqual(
+        records[0]['name'],
+        'projects/test-project/instances/test-instance/databases/test-database')
+    self.assertEqual(records[0]['state'], 'READY')
 
   def testDeleteDatabase(self):
     # Create an instance.
@@ -161,22 +116,7 @@ class GCloudDatabaseAdminTest(emulator.TestCase):
             '--instance=test-instance',
             '--ddl=CREATE TABLE mytable (a INT64, b INT64) PRIMARY KEY(a)'),
         self.JoinLines(''))
-    # Describe the database.
-    self.assertEqual(
-        self.RunGCloud(
-            'spanner',
-            'databases',
-            'describe',
-            'test-database',
-            '--instance=test-instance',
-        ),
-        self.JoinLines(
-            'databaseDialect: GOOGLE_STANDARD_SQL',
-            'name: projects/test-project/instances/test-instance/'
-            'databases/test-database',
-            'state: READY',
-        ),
-    )
+    self.assertDatabaseReady()
 
     # TODO : Remove version check after GCloud version is updated.
     if self.GCloudVersion() <= 287:
@@ -217,22 +157,7 @@ class GCloudDatabaseAdminTest(emulator.TestCase):
             '--instance=test-instance',
             '--ddl=CREATE TABLE mytable (a INT64, b INT64, c STRING(256), d TIMESTAMP OPTIONS(allow_commit_timestamp=true)) PRIMARY KEY(a, b)'
         ), self.JoinLines(''))
-    # Describe the database.
-    self.assertEqual(
-        self.RunGCloud(
-            'spanner',
-            'databases',
-            'describe',
-            'test-database',
-            '--instance=test-instance',
-        ),
-        self.JoinLines(
-            'databaseDialect: GOOGLE_STANDARD_SQL',
-            'name: projects/test-project/instances/test-instance/'
-            'databases/test-database',
-            'state: READY',
-        ),
-    )
+    self.assertDatabaseReady()
 
     # TODO : Remove version check after GCloud version is updated.
     if self.GCloudVersion() <= 287:
