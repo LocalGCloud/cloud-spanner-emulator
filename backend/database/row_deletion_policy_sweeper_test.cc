@@ -312,7 +312,10 @@ TEST_F(RowDeletionPolicySweeperTest, RecordsSweepsForSpannerSys) {
   mutation.AddWriteOp(MutationOpType::kInsert, "T", {"k", "ts"},
                       {{Int64(1), expired_}, {Int64(2), unexpired_}});
   GOOGLESQL_ASSERT_OK(Commit(database.get(), mutation));
-  const absl::Time before_sweep = absl::Now();
+  // Spanner timestamps have microsecond precision, so the watermark can be
+  // up to 999ns before a nanosecond clock reading taken just before it.
+  const absl::Time before_sweep =
+      absl::FromUnixMicros(absl::ToUnixMicros(absl::Now()));
   GOOGLESQL_ASSERT_OK(database->get_row_deletion_policy_sweeper()->SweepOnce());
 
   rows = snapshot();
