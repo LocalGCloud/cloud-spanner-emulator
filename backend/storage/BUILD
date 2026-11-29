@@ -119,6 +119,9 @@ cc_test(
         ":in_memory_storage",
         ":user_split_point_store",
         "//backend/stats:system_stats",
+        # The PG value types link the PostgreSQL backend, which needs its
+        # catalog shims; these tests use no catalog, so the stubs do.
+        "//third_party/spanner_pg/src/backend:backend_with_stub_shims",
         "@com_google_absl//absl/time",
         "@com_google_googlesql//googlesql/base/testing:status_matchers",
         "@com_google_googletest//:gtest_main",
@@ -131,6 +134,9 @@ cc_test(
     deps = [
         ":in_memory_storage",
         ":sequence_state_store",
+        # The PG value types link the PostgreSQL backend, which needs its
+        # catalog shims; these tests use no catalog, so the stubs do.
+        "//third_party/spanner_pg/src/backend:backend_with_stub_shims",
         "@com_google_absl//absl/status",
         "@com_google_googlesql//googlesql/base/testing:status_matchers",
         "@com_google_googletest//:gtest_main",
@@ -146,6 +152,9 @@ cc_test(
         ":in_memory_storage",
         ":iterator",
         "//backend/datamodel:key_range",
+        # The PG value types link the PostgreSQL backend, which needs its
+        # catalog shims; these tests use no catalog, so the stubs do.
+        "//third_party/spanner_pg/src/backend:backend_with_stub_shims",
         "//tests/common:proto_matchers",
         "@com_github_google_benchmark//:benchmark",
         "@com_github_grpc_grpc//:grpc++",
