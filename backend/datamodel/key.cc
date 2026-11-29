@@ -159,6 +159,7 @@ Key Key::Prefix(int n) const {
   Key k = (*this);
   k.columns_.resize(n);
   k.is_descending_.resize(n);
+  k.is_nulls_last_.resize(n);
   return k;
 }
 

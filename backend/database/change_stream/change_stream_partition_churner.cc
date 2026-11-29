@@ -79,21 +79,26 @@ namespace backend {
 using googlesql::values::String;
 using googlesql::values::StringArray;
 
+namespace {
+
+// The flag's current value, or the partition token alive time when
+// --override_change_stream_partition_token_alive_seconds is positive. Read on
+// each use, so a churner never writes the process-wide flags and a flag set
+// after the churner was built still applies.
+absl::Duration ChurnDuration(const absl::Flag<absl::Duration>& flag) {
+  const int overridden_partition_token_alive_seconds =
+      absl::GetFlag(FLAGS_override_change_stream_partition_token_alive_seconds);
+  return overridden_partition_token_alive_seconds > 0
+             ? absl::Seconds(overridden_partition_token_alive_seconds)
+             : absl::GetFlag(flag);
+}
+
+}  // namespace
+
 ChangeStreamPartitionChurner::ChangeStreamPartitionChurner(
     CreateReadWriteTransactionFn create_read_write_transaction_fn, Clock* clock)
     : create_read_write_transaction_fn_(create_read_write_transaction_fn),
-      clock_(clock) {
-  int oerridden_partition_token_alive_seconds =
-      absl::GetFlag(FLAGS_override_change_stream_partition_token_alive_seconds);
-  if (oerridden_partition_token_alive_seconds > 0) {
-    absl::SetFlag(&FLAGS_change_stream_churning_interval,
-                  absl::Seconds(oerridden_partition_token_alive_seconds));
-    absl::SetFlag(&FLAGS_change_stream_churn_thread_sleep_interval,
-                  absl::Seconds(oerridden_partition_token_alive_seconds));
-    absl::SetFlag(&FLAGS_change_stream_churn_thread_retry_sleep_interval,
-                  absl::Seconds(oerridden_partition_token_alive_seconds));
-  }
-}
+      clock_(clock) {}
 
 void ChangeStreamPartitionChurner::CreateChurningThread(
     absl::string_view change_stream_name) {
@@ -109,15 +114,24 @@ void ChangeStreamPartitionChurner::CreateChurningThread(
   churn_threads_.try_emplace(change_stream_name, std::move(churning_thread));
 }
 
-void ChangeStreamPartitionChurner::ClearChurningThread(
+std::unique_ptr<ChangeStreamPartitionChurner::ChurningThread>
+ChangeStreamPartitionChurner::ClearChurningThread(
     absl::string_view change_stream_name) {
   mu_.AssertHeld();
-  churn_threads_.erase(change_stream_name);
+  auto it = churn_threads_.find(change_stream_name);
+  if (it == churn_threads_.end()) return nullptr;
+  std::unique_ptr<ChurningThread> thread = std::move(it->second);
+  churn_threads_.erase(it);
+  return thread;
 }
 
 void ChangeStreamPartitionChurner::ClearAllChurningThreads() {
-  absl::MutexLock l(mu_);
-  churn_threads_.clear();
+  absl::flat_hash_map<std::string, std::unique_ptr<ChurningThread>> threads;
+  {
+    absl::MutexLock l(mu_);
+    threads.swap(churn_threads_);
+  }
+  // Each ChurningThread joins its thread when destroyed, outside mu_.
 }
 
 void ChangeStreamPartitionChurner::PeriodicChurnPartitions(
@@ -127,7 +141,7 @@ void ChangeStreamPartitionChurner::PeriodicChurnPartitions(
       absl::MutexLock l(churning_thread->mu);
       churning_thread->mu.AwaitWithTimeout(
           absl::Condition(&churning_thread->stop_thread),
-          absl::GetFlag(FLAGS_change_stream_churn_thread_sleep_interval));
+          ChurnDuration(FLAGS_change_stream_churn_thread_sleep_interval));
       if (churning_thread->stop_thread) {
         return;
       }
@@ -136,21 +150,31 @@ void ChangeStreamPartitionChurner::PeriodicChurnPartitions(
     // In the current state, the emulator only allows one ongoing transaction
     // at a time. Thus, churn might fail occasionally due to conflict with
     // another ongoing transaction. We should retry the churn in cases of
-    // failure.
-    do {
+    // failure, until the thread is stopped or the stream is gone.
+    while (true) {
       s = ChurnPartitions(change_stream_name);
-
-      const auto delay =
-          absl::GetFlag(FLAGS_change_stream_churn_thread_retry_jitter) *
-          absl::Uniform<double>(absl::BitGen(), 0, 1);
-      absl::SleepFor(
-          absl::GetFlag(FLAGS_change_stream_churn_thread_retry_sleep_interval) +
-          absl::Milliseconds(delay));
-      if (!s.ok() && !absl::IsAborted(s)) {
+      if (s.ok()) break;
+      if (absl::IsNotFound(s) || absl::IsFailedPrecondition(s)) {
+        ABSL_LOG(WARNING) << "Stopped retrying the churn of change stream "
+                          << change_stream_name << ": " << s;
+        break;
+      }
+      if (!absl::IsAborted(s)) {
         ABSL_LOG(ERROR) << "Failed to churn change stream " << change_stream_name
                    << " with status: " << s;
       }
-    } while (!s.ok());
+      const auto delay =
+          absl::GetFlag(FLAGS_change_stream_churn_thread_retry_jitter) *
+          absl::Uniform<double>(absl::BitGen(), 0, 1);
+      absl::MutexLock l(churning_thread->mu);
+      churning_thread->mu.AwaitWithTimeout(
+          absl::Condition(&churning_thread->stop_thread),
+          ChurnDuration(FLAGS_change_stream_churn_thread_retry_sleep_interval) +
+              absl::Milliseconds(delay));
+      if (churning_thread->stop_thread) {
+        return;
+      }
+    }
 
     // A failed cleanup is retried in the next cycle.
     s = DeleteExpiredRecords(change_stream_name);
@@ -240,7 +264,7 @@ absl::Status ChangeStreamPartitionChurner::ChurnPartitions(
     const std::string& churn_type = cursor->ColumnValue(5).string_value();
     const absl::Time start_time = cursor->ColumnValue(1).ToTime();
     const absl::Time expected_end_time =
-        start_time + absl::GetFlag(FLAGS_change_stream_churning_interval);
+        start_time + ChurnDuration(FLAGS_change_stream_churning_interval);
     if (expected_end_time < clock_->Now()) {
       // Only churn the tokens whose start time is more than the specified
       // churn interval in the past.
@@ -374,6 +398,9 @@ absl::Status ChangeStreamPartitionChurner::MergePartition(
 }
 
 void ChangeStreamPartitionChurner::Update(const Schema* schema) {
+  // Threads of dropped change streams, joined when this function returns,
+  // after mu_ is released.
+  std::vector<std::unique_ptr<ChurningThread>> removed;
   // Iterate through the change streams in the schema.
   absl::MutexLock l(mu_);
   absl::flat_hash_set<std::string> change_stream_names;
@@ -391,7 +418,7 @@ void ChangeStreamPartitionChurner::Update(const Schema* schema) {
   // Remove all nonexistent change stream threads.
   for (auto& change_stream_name : change_stream_names) {
     if (schema->FindChangeStream(change_stream_name) == nullptr) {
-      ClearChurningThread(change_stream_name);
+      removed.push_back(ClearChurningThread(change_stream_name));
     }
   }
 }

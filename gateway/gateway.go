@@ -205,8 +205,25 @@ func stopEmulator(p *os.Process, exited <-chan struct{}, timeout time.Duration) 
 	}
 }
 
+// emulatorReadyTimeout is how long the gateway waits for the emulator grpc
+// server to answer after starting it.
+var emulatorReadyTimeout = 30 * time.Second
+
+// gatewayReadHeaderTimeout bounds how long a client may take to send the
+// request headers to the REST gateway.
+const gatewayReadHeaderTimeout = 10 * time.Second
+
 // Run starts the emulator gateway server.
 func (gw *Gateway) Run() {
+	if err := gw.run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// run starts the emulator grpc server and serves the REST gateway in front of
+// it. It returns an error, after stopping the grpc server, when the grpc
+// server does not become ready or the gateway cannot serve.
+func (gw *Gateway) run() error {
 	// Start the emulator grpc server and redirect its output.
 	cmd := exec.Command(gw.opts.FrontendBinary, emulatorArgs(gw.opts)...)
 
@@ -221,7 +238,7 @@ func (gw *Gateway) Run() {
 	// Start the grpc server but won't block for the grpc server to be up.
 	err := cmd.Start()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	// Stop the grpc server before exiting when the gateway is asked to stop
@@ -235,6 +252,8 @@ func (gw *Gateway) Run() {
 	}()
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	// Closed when run stops the grpc server itself before returning an error.
+	abandoned := make(chan struct{})
 	go func() {
 		select {
 		case sig := <-stop:
@@ -244,31 +263,40 @@ func (gw *Gateway) Run() {
 		case <-exited:
 			log.Println("Shutting down gateway server since grpc server is terminated.")
 			os.Exit(cmd.ProcessState.ExitCode())
+		case <-abandoned:
+			signal.Stop(stop)
 		}
 	}()
+	fail := func(err error) error {
+		close(abandoned)
+		stopEmulator(cmd.Process, exited, emulatorStopTimeout)
+		return err
+	}
 
 
 	// Wait for the grpc server to be up.
 	ctx := context.Background()
 	addr := gw.opts.FrontendAddress
 	if err = waitForReady(ctx, addr); err != nil {
-		log.Fatal(fmt.Errorf("Error waiting for emulator to start: %v", err))
+		return fail(fmt.Errorf("Error waiting for emulator to start: %v", err))
 	}
 
 	// Setup the gateway services.
 	mux, err := newServeMux(ctx, addr)
 	if err != nil {
-		log.Fatal(err)
+		return fail(err)
 	}
 
 	// Start the gateway http server.
 	log.Println("Cloud Spanner emulator running.")
 	log.Println("REST server listening at", gw.opts.GatewayAddress)
 	log.Println("gRPC server listening at", gw.opts.FrontendAddress)
-	err = http.ListenAndServe(gw.opts.GatewayAddress, mux)
-	if err != nil {
-		log.Fatal(err)
+	server := &http.Server{
+		Addr:              gw.opts.GatewayAddress,
+		Handler:           mux,
+		ReadHeaderTimeout: gatewayReadHeaderTimeout,
 	}
+	return fail(server.ListenAndServe())
 }
 
 // restError is the JSON error body Google REST APIs return, for example
@@ -336,11 +364,11 @@ func newServeMux(ctx context.Context, addr string) (*runtime.ServeMux, error) {
 }
 
 func waitForReady(ctx context.Context, endpoint string) error {
-	timeout := 30 * time.Second
+	timeout := emulatorReadyTimeout
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	conn, err := grpc.Dial(endpoint, grpc.WithInsecure(), grpc.WithBlock())
+	conn, err := grpc.DialContext(ctx, endpoint, grpc.WithInsecure(), grpc.WithBlock())
 	if err != nil {
 		return err
 	}

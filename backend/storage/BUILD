@@ -263,6 +263,7 @@ cc_test(
         "persistent_storage_test.cc",
     ],
     deps = [
+        ":in_memory_storage",
         ":persistent_storage",
         ":iterator",
         ":key_codec",
@@ -288,6 +289,7 @@ cc_test(
         "@com_google_googlesql//googlesql/public:type",
         "@com_google_googlesql//googlesql/public:uuid_value",
         "@com_google_googlesql//googlesql/public:value",
+        "@com_google_leveldb//:leveldb",
     ],
 )
 

@@ -63,6 +63,10 @@ constexpr int kMaxAttempts = 5;
 // Backoff before the first retry of an aborted batch; it doubles on each retry.
 constexpr absl::Duration kInitialRetryBackoff = absl::Milliseconds(50);
 
+// Batches of expired rows one sweep collects per table. A table with more
+// expired rows is finished by later sweeps, so a sweep's memory stays bounded.
+constexpr int64_t kMaxBatchesPerTableSweep = 10;
+
 // Returns how old a row's timestamp must be for `policy` to delete the row.
 absl::Duration ExpirationAge(const ddl::RowDeletionPolicy& policy) {
   // A DDLTimeLengthProto::Unit value is the unit's length in seconds.
@@ -78,11 +82,11 @@ struct ExpiredRow {
 };
 
 // Returns the rows of `table` in `key_set` that `reader` sees expired at `now`
-// under the table's row deletion policy.
-absl::StatusOr<std::vector<ExpiredRow>> ReadExpiredRows(RowReader* reader,
-                                                        const Table* table,
-                                                        const KeySet& key_set,
-                                                        absl::Time now) {
+// under the table's row deletion policy, at most `max_rows` of them (no limit
+// when it is not positive).
+absl::StatusOr<std::vector<ExpiredRow>> ReadExpiredRows(
+    RowReader* reader, const Table* table, const KeySet& key_set,
+    absl::Time now, int64_t max_rows = 0) {
   // row_deletion_policy() returns a copy, so keep one alive for this scope.
   const ddl::RowDeletionPolicy policy = *table->row_deletion_policy();
   const absl::Time cutoff = now - ExpirationAge(policy);
@@ -100,7 +104,8 @@ absl::StatusOr<std::vector<ExpiredRow>> ReadExpiredRows(RowReader* reader,
   GOOGLESQL_RETURN_IF_ERROR(reader->Read(read_arg, &cursor));
 
   std::vector<ExpiredRow> rows;
-  while (cursor->Next()) {
+  while ((max_rows <= 0 || static_cast<int64_t>(rows.size()) < max_rows) &&
+         cursor->Next()) {
     const googlesql::Value timestamp = cursor->ColumnValue(timestamp_index);
     if (timestamp.is_null() || timestamp.ToTime() >= cutoff) {
       continue;
@@ -182,14 +187,19 @@ absl::Status RowDeletionPolicySweeper::SweepOnce() {
     if (!table->row_deletion_policy().has_value()) {
       continue;
     }
+    const int64_t max_rows =
+        std::max<int64_t>(batch_size_, 1) * kMaxBatchesPerTableSweep;
     absl::StatusOr<std::vector<ExpiredRow>> expired_rows =
-        ReadExpiredRows(snapshot.get(), table, KeySet::All(), now);
+        ReadExpiredRows(snapshot.get(), table, KeySet::All(), now, max_rows);
     if (!expired_rows.ok()) {
       sweep_status.Update(expired_rows.status());
       continue;
     }
     RowDeletionPolicySweep sweep{.processed_watermark = now};
-    bool stopped_early = false;
+    // A capped sweep leaves expired rows to the next one, so it has not
+    // processed every row expired at `now` and records no sweep.
+    bool stopped_early =
+        static_cast<int64_t>(expired_rows->size()) >= max_rows;
     for (size_t start = 0; start < expired_rows->size();
          start += batch_size_) {
       if (stopped()) {

@@ -265,6 +265,8 @@ absl::Status RowCursorToResultSetProto(backend::RowCursor* cursor, int limit,
       break;
     }
   }
+  // A cursor that stops on an error must not read as a complete result.
+  GOOGLESQL_RETURN_IF_ERROR(cursor->Status());
 
   return absl::OkStatus();
 }
@@ -336,6 +338,7 @@ RowCursorToPartialResultSetProtos(backend::RowCursor* cursor, int limit,
     *rows.add_rows() = std::move(row);
     rows_size += row_size;
   }
+  GOOGLESQL_RETURN_IF_ERROR(cursor->Status());
   GOOGLESQL_RETURN_IF_ERROR(chunk_rows());
 
   const int64_t resumed_rows = position.row_count();

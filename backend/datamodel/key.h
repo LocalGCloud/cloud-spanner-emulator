@@ -97,6 +97,9 @@ class Key {
   // Returns true if the key does not have any columns.
   bool IsEmpty() const { return columns_.empty(); }
 
+  // Returns true if this is a prefix limit key (see ToPrefixLimit()).
+  bool is_prefix_limit() const { return is_prefix_limit_; }
+
   // Returns the logical size of the key in bytes.
   int64_t LogicalSizeInBytes() const;
 

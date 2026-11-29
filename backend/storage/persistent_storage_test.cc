@@ -34,6 +34,7 @@
 #include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "backend/datamodel/key_range.h"
+#include "backend/storage/in_memory_storage.h"
 #include "backend/storage/iterator.h"
 #include "backend/storage/key_codec.h"
 #include "backend/storage/value_codec.h"
@@ -46,6 +47,7 @@
 #include "googlesql/public/uuid_value.h"
 #include "gtest/gtest.h"
 #include "absl/strings/cord.h"
+#include "leveldb/env.h"
 #include "tests/common/proto_matchers.h"
 #include "third_party/spanner_pg/datatypes/extended/pg_jsonb_type.h"
 #include "third_party/spanner_pg/datatypes/extended/pg_numeric_type.h"
@@ -318,6 +320,45 @@ TEST(PersistentStorageCreateTest, CheckpointIsFrozenPointInTimeCopy) {
                           ->Lookup(second_timestamp, table_id, Key({Int64(1)}),
                                    {column_id}, &values));
   EXPECT_THAT(values, testing::ElementsAre(String("before-checkpoint")));
+
+  checkpoint->reset();
+  source->reset();
+  std::filesystem::remove_all(base);
+}
+
+TEST(PersistentStorageCreateTest, CheckpointCopiesAnEarlierSnapshot) {
+  const std::string base = MakeTempDir("checkpoint_snapshot");
+  const TableID table_id = "checkpoint_table:0";
+  const ColumnID column_id = "payload:0";
+  const absl::Time first = absl::Now();
+  const absl::Time second = first + absl::Seconds(1);
+  auto source = PersistentStorage::Create(base + "/db/storage");
+  ASSERT_TRUE(source.ok()) << source.status();
+  GOOGLESQL_ASSERT_OK((*source)->Write(first, table_id, Key({Int64(1)}),
+                                       {column_id}, {String("captured")}));
+  std::shared_ptr<const leveldb::Snapshot> snapshot =
+      (*source)->TakeSnapshot();
+  // A commit after the snapshot, while the checkpoint has not been copied yet.
+  GOOGLESQL_ASSERT_OK((*source)->Write(second, table_id, Key({Int64(1)}),
+                                       {column_id}, {String("later")}));
+  GOOGLESQL_ASSERT_OK((*source)->Write(second, table_id, Key({Int64(2)}),
+                                       {column_id}, {String("later")}));
+  GOOGLESQL_ASSERT_OK((*source)->CreateCheckpoint(
+      base + "/backup/storage", absl::InfiniteFuture(), absl::InfiniteFuture(),
+      snapshot));
+  snapshot.reset();
+
+  auto checkpoint = PersistentStorage::Create(base + "/backup/storage");
+  ASSERT_TRUE(checkpoint.ok()) << checkpoint.status();
+  std::vector<googlesql::Value> values;
+  GOOGLESQL_ASSERT_OK((*checkpoint)->Lookup(second, table_id, Key({Int64(1)}),
+                                            {column_id}, &values));
+  EXPECT_THAT(values, testing::ElementsAre(String("captured")));
+  values.clear();
+  EXPECT_FALSE((*checkpoint)
+                   ->Lookup(second, table_id, Key({Int64(2)}), {column_id},
+                            &values)
+                   .ok());
 
   checkpoint->reset();
   source->reset();
@@ -724,6 +765,68 @@ TEST_F(PersistentStorageTest, RangesCoverKeysOfDifferentLengths) {
   EXPECT_THAT(remaining, testing::ElementsAre(keys[4], keys[3], keys[2], keys[5]));
 }
 
+// Every range shape, over composite keys, agrees with InMemoryStorage: an
+// inclusive limit includes the rows the endpoint prefixes, an exclusive start
+// excludes them.
+TEST_F(PersistentStorageTest, RangeEndpointsOverCompositeKeysMatchInMemory) {
+  absl::Time t0 = absl::Now();
+  InMemoryStorage in_memory;
+  std::vector<Key> keys;
+  for (int64_t a = 1; a <= 4; ++a) {
+    keys.push_back(Key({Int64(a)}));
+    for (int64_t b = 1; b <= 3; ++b) {
+      keys.push_back(Key({Int64(a), Int64(b)}));
+    }
+  }
+  for (const Key& key : keys) {
+    GOOGLESQL_ASSERT_OK(
+        storage_->Write(t0, kTableId0, key, {kColumnID}, {String("v")}));
+    GOOGLESQL_ASSERT_OK(
+        in_memory.Write(t0, kTableId0, key, {kColumnID}, {String("v")}));
+  }
+  auto read_keys = [&](Storage* storage, absl::Time ts, const KeyRange& range) {
+    std::vector<Key> found;
+    std::unique_ptr<StorageIterator> itr;
+    EXPECT_TRUE(storage->Read(ts, kTableId0, range.ToClosedOpen(), {kColumnID},
+                              &itr)
+                    .ok());
+    while (itr->Next()) found.push_back(itr->Key());
+    return found;
+  };
+  const Key two({Int64(2)});
+  const Key three({Int64(3)});
+  const Key two_two({Int64(2), Int64(2)});
+  const std::vector<KeyRange> ranges = {
+      KeyRange::ClosedClosed(two, three),   KeyRange::OpenClosed(two, three),
+      KeyRange::OpenOpen(two, three),       KeyRange::ClosedOpen(two, three),
+      KeyRange::ClosedClosed(two_two, three), KeyRange::OpenOpen(two_two, three),
+      KeyRange::Point(two),                 KeyRange::Prefix(two),
+      KeyRange::ClosedClosed(Key::Empty(), two), KeyRange::All(),
+  };
+  for (const KeyRange& range : ranges) {
+    EXPECT_THAT(read_keys(storage_.get(), t0, range),
+                testing::ElementsAreArray(read_keys(&in_memory, t0, range)))
+        << range.DebugString();
+  }
+  EXPECT_THAT(read_keys(storage_.get(), t0, KeyRange::ClosedClosed(two, three)),
+              testing::Contains(Key({Int64(3), Int64(1)})));
+  EXPECT_THAT(read_keys(storage_.get(), t0, KeyRange::OpenOpen(two, three)),
+              testing::Not(testing::Contains(Key({Int64(2), Int64(1)}))));
+
+  // A delete over an inclusive range removes the rows its limit prefixes.
+  const absl::Time t1 = t0 + absl::Seconds(1);
+  const KeyRange deleted = KeyRange::OpenClosed(two, three);
+  GOOGLESQL_ASSERT_OK(storage_->Delete(t1, kTableId0, deleted.ToClosedOpen()));
+  GOOGLESQL_ASSERT_OK(in_memory.Delete(t1, kTableId0, deleted.ToClosedOpen()));
+  EXPECT_THAT(read_keys(storage_.get(), t1, KeyRange::All()),
+              testing::ElementsAreArray(
+                  read_keys(&in_memory, t1, KeyRange::All())));
+  EXPECT_THAT(read_keys(storage_.get(), t1, KeyRange::Prefix(three)),
+              testing::IsEmpty());
+  EXPECT_THAT(read_keys(storage_.get(), t1, KeyRange::Prefix(two)),
+              testing::SizeIs(4));
+}
+
 TEST_F(PersistentStorageTest, LookupByTimestamp) {
   absl::Time write_ts = absl::Now();
 
@@ -748,6 +851,65 @@ TEST_F(PersistentStorageTest, LookupByTimestamp) {
   EXPECT_THAT(storage_->Lookup(before_ts, kTableId0, Key({Int64(1)}),
                                {kColumnID}, &values),
               googlesql_base::testing::StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A LevelDB environment whose table reads fail once `fail` is set.
+class FailingReadEnv : public leveldb::EnvWrapper {
+ public:
+  FailingReadEnv() : leveldb::EnvWrapper(leveldb::Env::Default()) {}
+
+  leveldb::Status NewRandomAccessFile(
+      const std::string& name, leveldb::RandomAccessFile** result) override {
+    leveldb::RandomAccessFile* file = nullptr;
+    leveldb::Status status = target()->NewRandomAccessFile(name, &file);
+    if (status.ok()) *result = new FailingFile(file, &fail);
+    return status;
+  }
+
+  std::atomic<bool> fail = false;
+
+ private:
+  class FailingFile : public leveldb::RandomAccessFile {
+   public:
+    FailingFile(leveldb::RandomAccessFile* file, std::atomic<bool>* fail)
+        : file_(file), fail_(fail) {}
+    leveldb::Status Read(uint64_t offset, size_t n, leveldb::Slice* result,
+                         char* scratch) const override {
+      if (fail_->load()) return leveldb::Status::IOError("injected");
+      return file_->Read(offset, n, result, scratch);
+    }
+
+   private:
+    std::unique_ptr<leveldb::RandomAccessFile> file_;
+    std::atomic<bool>* fail_;
+  };
+};
+
+TEST(PersistentStorageCreateTest, ReadErrorIsInternalNotNotFound) {
+  const std::string base = MakeTempDir("read_error");
+  const TableID table_id = "read_error_table:0";
+  const ColumnID column_id = "payload:0";
+  const absl::Time t0 = absl::Now();
+  {
+    auto storage = PersistentStorage::Create(base);
+    ASSERT_TRUE(storage.ok()) << storage.status();
+    GOOGLESQL_ASSERT_OK((*storage)->Write(t0, table_id, Key({Int64(1)}),
+                                          {column_id}, {String("v")}));
+  }
+  // Reopening flushes the recovered log to a table file, which reads then hit.
+  FailingReadEnv env;
+  auto storage = PersistentStorage::Create(base, &env);
+  ASSERT_TRUE(storage.ok()) << storage.status();
+  env.fail = true;
+  std::vector<googlesql::Value> values;
+  EXPECT_THAT((*storage)->Lookup(t0, table_id, Key({Int64(1)}), {column_id},
+                                 &values),
+              googlesql_base::testing::StatusIs(absl::StatusCode::kInternal));
+  env.fail = false;
+  GOOGLESQL_EXPECT_OK((*storage)->Lookup(t0, table_id, Key({Int64(1)}),
+                                         {column_id}, &values));
+  storage->reset();
+  std::filesystem::remove_all(base);
 }
 
 TEST_F(PersistentStorageTest, LookupMissingKeyReturnsNotFound) {

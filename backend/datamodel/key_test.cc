@@ -178,6 +178,22 @@ TEST(Key, OrdersMultiColumnKeysWithDescendingColumns) {
   EXPECT_LT(k2a3d3a, k2a1d);
 }
 
+TEST(Key, PrefixKeepsOnlyTheMetadataOfItsColumns) {
+  Key key;
+  key.AddColumn(Int64(1));
+  key.AddColumn(Null(Int64Type()), /*desc=*/true, /*is_nulls_last=*/true);
+  Key prefix = key.Prefix(1);
+  prefix.AddColumn(Null(Int64Type()));
+
+  Key expected;
+  expected.AddColumn(Int64(1));
+  expected.AddColumn(Null(Int64Type()));
+  EXPECT_FALSE(prefix.IsColumnDescending(1));
+  EXPECT_FALSE(prefix.IsColumnNullsLast(1));
+  EXPECT_EQ(prefix, expected);
+  EXPECT_EQ(key.Prefix(2), key);
+}
+
 TEST(Key, OrdersSingleColumnPrefixLimitKeys) {
   Key key({String("A")});
 

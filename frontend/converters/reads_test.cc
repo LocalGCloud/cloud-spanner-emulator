@@ -546,6 +546,39 @@ TEST_F(AccessProtosTest, CannotConvertInvalidRowCursorToResultSet) {
               StatusIs(absl::StatusCode::kInternal));
 }
 
+// Yields its rows and then stops on an error, as a storage read that fails
+// mid-scan does.
+class FailingRowCursor : public TestRowCursor {
+ public:
+  using TestRowCursor::TestRowCursor;
+  bool Next() override {
+    if (TestRowCursor::Next()) return true;
+    failed_ = true;
+    return false;
+  }
+  absl::Status Status() const override {
+    return failed_ ? absl::InternalError("read failed") : absl::OkStatus();
+  }
+
+ private:
+  bool failed_ = false;
+};
+
+TEST_F(AccessProtosTest, CursorErrorIsNotAnEndOfResults) {
+  FailingRowCursor cursor({"int64"}, {Int64Type()}, {{Int64(1)}, {Int64(2)}});
+  ResultSet result_pb;
+  EXPECT_THAT(RowCursorToResultSetProto(&cursor, 0, &result_pb),
+              StatusIs(absl::StatusCode::kInternal));
+
+  FailingRowCursor partial({"int64"}, {Int64Type()}, {{Int64(1)}, {Int64(2)}});
+  EXPECT_THAT(RowCursorToPartialResultSetProtos(&partial, 0),
+              StatusIs(absl::StatusCode::kInternal));
+
+  FailingRowCursor resumed({"int64"}, {Int64Type()}, {{Int64(1)}, {Int64(2)}});
+  EXPECT_THAT(RowCursorToPartialResultSetProtos(&resumed, 0, ResumeToken()),
+              StatusIs(absl::StatusCode::kInternal));
+}
+
 TEST_F(AccessProtosTest, CanReadArgsFromProto) {
   // Creates a ReadRequest with one key and one key range.
   ReadRequest request = PARSE_TEXT_PROTO(R"(

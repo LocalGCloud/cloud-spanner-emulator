@@ -101,6 +101,24 @@ bool ReadLengthPrefix(const char* data, size_t data_size, size_t offset,
   return true;
 }
 
+// Encodes the start key of a ClosedOpen range. A prefix-limit start key (the
+// exclusive start of an OpenOpen/OpenClosed range) sorts after every key it
+// prefixes, so it uses the prefix-limit encoding.
+std::string EncodeRangeStart(const Key& key) {
+  return key.is_prefix_limit() ? EncodeKeyForPrefixLimit(key)
+                               : EncodeKey(key);
+}
+
+// Encodes the limit key of a ClosedOpen range. A prefix-limit limit key (from
+// KeyRange::Point/Prefix or an inclusive ClosedClosed/OpenClosed limit) sorts
+// after every key it prefixes. A key without columns (Key::Infinity, or the
+// prefix limit of Key::Empty) encodes as the empty string: no upper bound.
+std::string EncodeRangeLimit(const Key& key) {
+  return key.is_prefix_limit() && key.NumColumns() > 0
+             ? EncodeKeyForPrefixLimit(key)
+             : EncodeKey(key);
+}
+
 // Visits, through `it`, the LevelDB entries of the table whose keys start with
 // `table_prefix` and whose encoded row keys are in
 // [start_encoded, limit_encoded); an empty `limit_encoded` has no upper bound.
@@ -165,6 +183,13 @@ std::string ExtractColumnIdFromLevelDBKey(const leveldb::Slice& ldb_key) {
   offset += 4;
   if (offset + column_id_len > size) return "";
   return std::string(data + offset, column_id_len);
+}
+
+// The error of a point read whose iterator failed. Always Internal, so that a
+// failed read is never mistaken for a missing row (NotFound).
+absl::Status PointReadError(const leveldb::Status& status) {
+  return absl::InternalError(
+      absl::StrCat("Persistent storage read failed: ", status.ToString()));
 }
 
 // Checks the iterator status after a scan loop. Returns an error if the
@@ -260,9 +285,10 @@ PersistentStorage::PersistentStorage(std::unique_ptr<leveldb::DB> db)
 PersistentStorage::~PersistentStorage() { write_queue_.Shutdown(); }
 
 absl::StatusOr<std::unique_ptr<PersistentStorage>> PersistentStorage::Create(
-    const std::string& data_dir) {
+    const std::string& data_dir, leveldb::Env* env) {
   leveldb::Options options;
   options.create_if_missing = true;
+  if (env != nullptr) options.env = env;
   // Use a larger write buffer for better performance.
   options.write_buffer_size = 64 * 1024 * 1024;  // 64MB
   options.max_open_files = 1000;
@@ -303,9 +329,18 @@ googlesql::Value PersistentStorage::DecodeStoredValue(
   return DecodeValue(encoded, lookup);
 }
 
+std::shared_ptr<const leveldb::Snapshot> PersistentStorage::TakeSnapshot()
+    const {
+  leveldb::DB* db = db_.get();
+  return std::shared_ptr<const leveldb::Snapshot>(
+      db->GetSnapshot(),
+      [db](const leveldb::Snapshot* snapshot) { db->ReleaseSnapshot(snapshot); });
+}
+
 absl::StatusOr<int64_t> PersistentStorage::CreateCheckpoint(
     const std::string& output_dir, absl::Time version_time,
-    absl::Time changed_since) const {
+    absl::Time changed_since,
+    const std::shared_ptr<const leveldb::Snapshot>& snapshot) const {
   if (output_dir.empty()) {
     return absl::InvalidArgumentError(
         "Backup checkpoint directory must not be empty");
@@ -351,9 +386,10 @@ absl::StatusOr<int64_t> PersistentStorage::CreateCheckpoint(
   }
   std::unique_ptr<leveldb::DB> destination(destination_raw);
 
-  SnapshotGuard snapshot(db_.get());
+  std::shared_ptr<const leveldb::Snapshot> source =
+      snapshot != nullptr ? snapshot : TakeSnapshot();
   leveldb::ReadOptions read_options;
-  read_options.snapshot = snapshot.get();
+  read_options.snapshot = source.get();
   std::unique_ptr<leveldb::Iterator> iterator(db_->NewIterator(read_options));
   leveldb::WriteOptions write_options;
   write_options.sync = true;
@@ -558,7 +594,7 @@ std::string PersistentStorage::MakeTablePrefix(const TableID& table_id) {
   return result;
 }
 
-googlesql::Value PersistentStorage::GetCellValueAtTimestamp(
+absl::StatusOr<googlesql::Value> PersistentStorage::GetCellValueAtTimestamp(
     const TableID& table_id, const std::string& encoded_key,
     const ColumnID& column_id, absl::Time timestamp) const {
   // Build a seek key just past the target timestamp (upper bound).
@@ -580,7 +616,7 @@ googlesql::Value PersistentStorage::GetCellValueAtTimestamp(
   // We want the largest timestamp <= target, so we seek to target+1 and
   // go back, or seek to target and check.
   it->Seek(seek_key);
-  if (!it->status().ok()) return googlesql::Value();
+  if (!it->status().ok()) return PointReadError(it->status());
 
   // Check if we landed exactly on the target or need to go to previous.
   if (it->Valid()) {
@@ -602,7 +638,7 @@ googlesql::Value PersistentStorage::GetCellValueAtTimestamp(
     // Past the end of the database, go to the last entry.
     it->SeekToLast();
   }
-  if (!it->status().ok()) return googlesql::Value();
+  if (!it->status().ok()) return PointReadError(it->status());
 
   // Now check if the current position is within the right cell prefix.
   if (it->Valid()) {
@@ -615,15 +651,16 @@ googlesql::Value PersistentStorage::GetCellValueAtTimestamp(
   return googlesql::Value();
 }
 
-bool PersistentStorage::Exists(const TableID& table_id,
-                               const std::string& encoded_key,
-                               absl::Time timestamp) const {
-  googlesql::Value value =
-      GetCellValueAtTimestamp(table_id, encoded_key, kExistsColumn, timestamp);
+absl::StatusOr<bool> PersistentStorage::Exists(const TableID& table_id,
+                                               const std::string& encoded_key,
+                                               absl::Time timestamp) const {
+  GOOGLESQL_ASSIGN_OR_RETURN(
+      googlesql::Value value,
+      GetCellValueAtTimestamp(table_id, encoded_key, kExistsColumn, timestamp));
   return value.is_valid() && !value.is_null() && value.bool_value();
 }
 
-std::vector<std::string> PersistentStorage::CollectKeysInRange(
+absl::StatusOr<std::vector<std::string>> PersistentStorage::CollectKeysInRange(
     const TableID& table_id, const std::string& start_encoded,
     const std::string& limit_encoded) const {
   std::set<std::string> unique_keys;
@@ -633,8 +670,7 @@ std::vector<std::string> PersistentStorage::CollectKeysInRange(
                       limit_encoded, [&](const std::string& encoded_key) {
                         unique_keys.insert(encoded_key);
                       });
-  // On I/O error, return whatever we collected so far (best effort).
-  // Callers that need strict correctness check via Exists()/Lookup().
+  GOOGLESQL_RETURN_IF_ERROR(CheckIteratorStatus(*it));
 
   return std::vector<std::string>(unique_keys.begin(), unique_keys.end());
 }
@@ -655,7 +691,9 @@ absl::Status PersistentStorage::Lookup(
   std::string encoded_key = EncodeKey(key);
 
   // Check if the row exists.
-  if (!Exists(table_id, encoded_key, timestamp)) {
+  GOOGLESQL_ASSIGN_OR_RETURN(bool exists,
+                             Exists(table_id, encoded_key, timestamp));
+  if (!exists) {
     return absl::Status(
         absl::StatusCode::kNotFound,
         absl::StrCat("Key: ", key.DebugString(), " not found for table: ",
@@ -667,8 +705,10 @@ absl::Status PersistentStorage::Lookup(
   }
 
   for (const ColumnID& column_id : column_ids) {
-    values->emplace_back(
+    GOOGLESQL_ASSIGN_OR_RETURN(
+        googlesql::Value value,
         GetCellValueAtTimestamp(table_id, encoded_key, column_id, timestamp));
+    values->emplace_back(std::move(value));
   }
 
   return absl::OkStatus();
@@ -728,19 +768,8 @@ absl::Status PersistentStorage::Read(
     return absl::OkStatus();
   }
 
-  std::string start_encoded = EncodeKey(key_range.start_key());
-  // Use EncodeKeyForPrefixLimit for prefix-limit keys (e.g. from
-  // KeyRange::Point), otherwise use EncodeKey for regular limit keys.
-  // A prefix-limit key has the same columns but compares greater --
-  // detected when both encode identically but the limit compares greater.
-  // When both are empty (Key::Empty/Infinity), keep limit empty to mean
-  // "no upper bound" (the original convention used by CollectKeysInRange).
-  std::string limit_encoded = EncodeKey(key_range.limit_key());
-  if (!limit_encoded.empty() &&
-      limit_encoded == EncodeKey(key_range.start_key()) &&
-      key_range.start_key() < key_range.limit_key()) {
-    limit_encoded = EncodeKeyForPrefixLimit(key_range.limit_key());
-  }
+  std::string start_encoded = EncodeRangeStart(key_range.start_key());
+  std::string limit_encoded = EncodeRangeLimit(key_range.limit_key());
   std::string table_prefix = MakeTablePrefix(table_id);
   std::string ts_encoded = EncodeTimestamp(timestamp);
 
@@ -860,7 +889,9 @@ absl::Status PersistentStorage::AppendWrite(
   std::string encoded_key = EncodeKey(key);
 
   // Write _exists column if the row doesn't exist yet.
-  if (!Exists(table_id, encoded_key, timestamp)) {
+  GOOGLESQL_ASSIGN_OR_RETURN(bool exists,
+                             Exists(table_id, encoded_key, timestamp));
+  if (!exists) {
     std::string exists_ldb_key =
         MakeLevelDBKey(table_id, encoded_key, kExistsColumn, timestamp);
     std::string exists_value =
@@ -962,28 +993,20 @@ absl::Status PersistentStorage::AppendDelete(
     return absl::OkStatus();
   }
 
-  std::string start_encoded = EncodeKey(key_range.start_key());
-  // Use EncodeKeyForPrefixLimit for prefix-limit keys (e.g. from
-  // KeyRange::Point), otherwise use EncodeKey for regular limit keys.
-  // A prefix-limit key has the same columns but compares greater --
-  // detected when both encode identically but the limit compares greater.
-  // When both are empty (Key::Empty/Infinity), keep limit empty to mean
-  // "no upper bound" (the original convention used by CollectKeysInRange).
-  std::string limit_encoded = EncodeKey(key_range.limit_key());
-  if (!limit_encoded.empty() &&
-      limit_encoded == EncodeKey(key_range.start_key()) &&
-      key_range.start_key() < key_range.limit_key()) {
-    limit_encoded = EncodeKeyForPrefixLimit(key_range.limit_key());
-  }
+  std::string start_encoded = EncodeRangeStart(key_range.start_key());
+  std::string limit_encoded = EncodeRangeLimit(key_range.limit_key());
 
-  std::vector<std::string> encoded_keys =
-      CollectKeysInRange(table_id, start_encoded, limit_encoded);
+  GOOGLESQL_ASSIGN_OR_RETURN(
+      std::vector<std::string> encoded_keys,
+      CollectKeysInRange(table_id, start_encoded, limit_encoded));
 
   // Track seen columns per key for GC pass.
   std::map<std::string, std::set<std::string>> per_key_columns;
 
   for (const std::string& encoded_key : encoded_keys) {
-    if (!Exists(table_id, encoded_key, timestamp)) {
+    GOOGLESQL_ASSIGN_OR_RETURN(bool exists,
+                               Exists(table_id, encoded_key, timestamp));
+    if (!exists) {
       continue;
     }
 

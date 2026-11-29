@@ -596,16 +596,19 @@ absl::StatusOr<Database::BackupCheckpoint> Database::CreateBackupCheckpoint(
         "Native backups require --data_dir persistent storage");
   }
   BackupCheckpoint checkpoint;
-  const auto write_checkpoint = [&]() -> absl::Status {
-    GOOGLESQL_ASSIGN_OR_RETURN(
-        checkpoint.changed_bytes,
-        persistent_storage->CreateCheckpoint(output_dir, version_time,
-                                             changed_since));
-    return absl::OkStatus();
-  };
+  // Only the snapshot is taken while commits are serialized: copying it, which
+  // can take long for a large database, does not hold up later commits.
+  std::shared_ptr<const leveldb::Snapshot> snapshot;
   GOOGLESQL_ASSIGN_OR_RETURN(
       checkpoint.capture_time,
-      lock_manager_->RunWithCommitSerialization(write_checkpoint));
+      lock_manager_->RunWithCommitSerialization([&]() -> absl::Status {
+        snapshot = persistent_storage->TakeSnapshot();
+        return absl::OkStatus();
+      }));
+  GOOGLESQL_ASSIGN_OR_RETURN(
+      checkpoint.changed_bytes,
+      persistent_storage->CreateCheckpoint(output_dir, version_time,
+                                           changed_since, snapshot));
   checkpoint.schema = versioned_catalog_->GetSchema(version_time);
   return checkpoint;
 }

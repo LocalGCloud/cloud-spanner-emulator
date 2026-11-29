@@ -19,6 +19,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -441,5 +442,48 @@ func TestQueryParserConvertsFieldMaskPathsToProtoNames(t *testing.T) {
 		if got := request.GetUpdateMask().GetPaths(); !slices.Equal(got, tc.want) {
 			t.Errorf("Parse(%q) paths = %q, want %q", tc.query, got, tc.want)
 		}
+	}
+}
+
+func TestRunStopsAnEmulatorThatNeverBecomesReady(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pid")
+	fake := filepath.Join(dir, "emulator_main")
+	// Ignores its arguments, records its pid and never serves.
+	script := "#!/bin/sh\necho $$ > " + pidFile + "\nexec /bin/sleep 60\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unusedAddress := listener.Addr().String()
+	listener.Close()
+
+	previous := emulatorReadyTimeout
+	emulatorReadyTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { emulatorReadyTimeout = previous })
+	gw := New(Options{
+		GatewayAddress:  "127.0.0.1:0",
+		FrontendBinary:  fake,
+		FrontendAddress: unusedAddress,
+	})
+	if err := gw.run(); err == nil {
+		t.Fatal("run succeeded although the emulator never became ready")
+	}
+
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("the fake emulator never started: %v", err)
+	}
+	pid := strings.TrimSpace(string(data))
+	var pidNumber int
+	if _, err := fmt.Sscan(pid, &pidNumber); err != nil {
+		t.Fatalf("bad pid %q: %v", pid, err)
+	}
+	if err := syscall.Kill(pidNumber, 0); err == nil {
+		syscall.Kill(pidNumber, syscall.SIGKILL)
+		t.Fatalf("the emulator process %d is still running after run failed", pidNumber)
 	}
 }

@@ -388,6 +388,35 @@ TEST_F(RowDeletionPolicySweeperTest,
                                    UserRecord("T", "DELETE")));
 }
 
+TEST_F(RowDeletionPolicySweeperTest, CappedSweepsDeleteEveryExpiredRow) {
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<Database> database,
+      CreateDatabase({R"(
+        CREATE TABLE T (
+          k INT64 NOT NULL,
+          ts TIMESTAMP,
+        ) PRIMARY KEY (k),
+          ROW DELETION POLICY (OLDER_THAN(ts, INTERVAL 1 DAY)))"}));
+  // A sweep with batch_size 1 collects at most 10 expired rows per table.
+  Mutation insert;
+  std::vector<ValueList> rows;
+  for (int64_t k = 0; k < 25; ++k) rows.push_back({Int64(k), expired_});
+  rows.push_back({Int64(100), unexpired_});
+  insert.AddWriteOp(MutationOpType::kInsert, "T", {"k", "ts"}, rows);
+  GOOGLESQL_ASSERT_OK(Commit(database.get(), insert));
+
+  RowDeletionPolicySweeper sweeper(
+      absl::bind_front(&Database::CreateReadOnlyTransaction, database.get()),
+      absl::bind_front(&Database::CreateReadWriteTransaction, database.get()),
+      /*sweep_interval=*/absl::ZeroDuration(), /*batch_size=*/1);
+  GOOGLESQL_ASSERT_OK(sweeper.SweepOnce());
+  EXPECT_THAT(ReadInt64Column(database.get(), "T", "k"), testing::SizeIs(16));
+  GOOGLESQL_ASSERT_OK(sweeper.SweepOnce());
+  GOOGLESQL_ASSERT_OK(sweeper.SweepOnce());
+  EXPECT_THAT(ReadInt64Column(database.get(), "T", "k"),
+              testing::ElementsAre(100));
+}
+
 TEST_F(RowDeletionPolicySweeperTest, KeepsRowWhoseTimestampChangedAfterScan) {
   GOOGLESQL_ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<Database> database,

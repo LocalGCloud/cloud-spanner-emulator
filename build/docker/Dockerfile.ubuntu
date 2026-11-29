@@ -156,6 +156,8 @@ FROM deps AS build
 COPY . /src/
 
 ARG RUN_TESTS=false
+# The Bazel test targets RUN_TESTS runs (build.sh: SPANNER_TEST_TARGETS).
+ARG TEST_TARGETS=//frontend/collections:database_manager_test
 ARG OFFLINE_DIR=
 ARG BAZEL_JOBS=1
 ARG BAZEL_RAM=HOST_RAM*.2
@@ -180,7 +182,6 @@ RUN --mount=type=cache,id=${BAZEL_CACHE_NAMESPACE}-output,target=/bazel-output,s
       REPO_CACHE_FLAG="--repository_cache=/bazel-repo-cache"; \
     fi && \
     if [ "$RUN_TESTS" = "true" ] || [ "$RUN_TESTS" = "1" ]; then \
-      TEST_TARGETS="//frontend/collections:database_manager_test"; \
       BAZEL_ACTION="test --test_output=errors"; \
     else \
       TEST_TARGETS=""; \

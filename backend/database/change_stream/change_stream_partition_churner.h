@@ -116,7 +116,11 @@ class ChangeStreamPartitionChurner {
 
   void CreateChurningThread(absl::string_view change_stream_name);
 
-  void ClearChurningThread(absl::string_view change_stream_name);
+  // Removes the thread of the change stream from churn_threads_ and returns
+  // it; destroying it stops and joins the thread, so callers do that after
+  // releasing mu_.
+  std::unique_ptr<ChurningThread> ClearChurningThread(
+      absl::string_view change_stream_name);
 
   void ClearAllChurningThreads();
 

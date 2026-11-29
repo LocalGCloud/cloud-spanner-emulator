@@ -70,8 +70,10 @@ class PersistentStorage : public Storage {
  public:
   // Creates a new PersistentStorage backed by a LevelDB database at the
   // given directory path.
+  // `env`, when set, replaces LevelDB's default environment (tests inject
+  // faults through it); it must outlive the storage.
   static absl::StatusOr<std::unique_ptr<PersistentStorage>> Create(
-      const std::string& data_dir);
+      const std::string& data_dir, leveldb::Env* env = nullptr);
 
   ~PersistentStorage() override;
 
@@ -102,10 +104,18 @@ class PersistentStorage : public Storage {
   // or before version_time, so it reads like this storage at version_time.
   // Returns the key and value bytes of the copied versions committed after
   // changed_since.
+  // When `snapshot` is set, the copy reads that snapshot (taken earlier with
+  // TakeSnapshot()) instead of the current state.
   absl::StatusOr<int64_t> CreateCheckpoint(
       const std::string& output_dir,
       absl::Time version_time = absl::InfiniteFuture(),
-      absl::Time changed_since = absl::InfiniteFuture()) const;
+      absl::Time changed_since = absl::InfiniteFuture(),
+      const std::shared_ptr<const leveldb::Snapshot>& snapshot = nullptr) const;
+
+  // A point-in-time view of the storage, released when the last copy of the
+  // returned pointer is destroyed. Taking one is cheap, so a caller can take it
+  // under a lock and copy it with CreateCheckpoint after releasing the lock.
+  std::shared_ptr<const leveldb::Snapshot> TakeSnapshot() const;
 
   void SetVersionRetentionPeriod(
       absl::Duration version_retention_period) override;
@@ -195,18 +205,21 @@ class PersistentStorage : public Storage {
 
   // Returns true if the row identified by the given encoded key exists at the
   // specified timestamp by checking the _exists column.
-  bool Exists(const TableID& table_id, const std::string& encoded_key,
-              absl::Time timestamp) const;
+  // A LevelDB read error is an Internal error, never "absent".
+  absl::StatusOr<bool> Exists(const TableID& table_id,
+                              const std::string& encoded_key,
+                              absl::Time timestamp) const;
 
   // Finds the value for a specific cell at or before the given timestamp.
   // Uses LevelDB iterator seek to find the most recent version.
-  googlesql::Value GetCellValueAtTimestamp(const TableID& table_id,
-                                           const std::string& encoded_key,
-                                           const ColumnID& column_id,
-                                           absl::Time timestamp) const;
+  // Returns the invalid Value when the cell has no version at or before the
+  // timestamp, and an Internal error when LevelDB fails to read.
+  absl::StatusOr<googlesql::Value> GetCellValueAtTimestamp(
+      const TableID& table_id, const std::string& encoded_key,
+      const ColumnID& column_id, absl::Time timestamp) const;
 
   // Collects all distinct encoded keys in a table within a key range.
-  std::vector<std::string> CollectKeysInRange(
+  absl::StatusOr<std::vector<std::string>> CollectKeysInRange(
       const TableID& table_id, const std::string& start_encoded,
       const std::string& limit_encoded) const;
 

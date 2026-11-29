@@ -16,8 +16,10 @@
 
 #include "backend/database/change_stream/change_stream_partition_churner.h"
 
+#include <atomic>
 #include <memory>
 #include <string>
+#include <thread>  // NOLINT
 #include <vector>
 
 #include "googlesql/public/value.h"
@@ -54,6 +56,9 @@ namespace backend {
 using ::googlesql_base::testing::IsOkAndHolds;
 
 constexpr char kDatabaseId[] = "test-db";
+// SetUp overrides the partition token alive time to one second, which every
+// churner then uses as its churning, sleep and retry interval.
+constexpr absl::Duration kChurnInterval = absl::Seconds(1);
 
 class ChangeStreamPartitionChurnerTest : public ::testing::Test {
  protected:
@@ -293,12 +298,46 @@ class ChangeStreamPartitionChurnerTest : public ::testing::Test {
   std::unique_ptr<Database> db_;
 };
 
+TEST_F(ChangeStreamPartitionChurnerTest, StopsWhileRetryingAFailingChurn) {
+  std::atomic<int> attempts = 0;
+  auto churner = std::make_unique<ChangeStreamPartitionChurner>(
+      [&](const ReadWriteOptions&, const RetryState&)
+          -> absl::StatusOr<std::unique_ptr<ReadWriteTransaction>> {
+        ++attempts;
+        return absl::AbortedError("always conflicts");
+      },
+      &clock_);
+  churner->Update(db_->GetLatestSchema());
+  ASSERT_EQ(churner->GetNumThreads(), 1);
+  absl::SleepFor(kChurnInterval * 2.5);
+  ASSERT_GT(attempts.load(), 0);
+
+  // The thread is in its retry loop: destroying the churner stops it there.
+  const absl::Time stop_start = absl::Now();
+  churner.reset();
+  EXPECT_LT(absl::Now() - stop_start, kChurnInterval);
+}
+
+TEST_F(ChangeStreamPartitionChurnerTest, ConcurrentChurnersShareNoFlagWrites) {
+  auto fails = [](const ReadWriteOptions&, const RetryState&)
+      -> absl::StatusOr<std::unique_ptr<ReadWriteTransaction>> {
+    return absl::AbortedError("unused");
+  };
+  std::vector<std::thread> threads;
+  for (int i = 0; i < 4; ++i) {
+    threads.emplace_back([&] { ChangeStreamPartitionChurner churner(fails, &clock_); });
+  }
+  for (auto& thread : threads) thread.join();
+  EXPECT_EQ(absl::GetFlag(FLAGS_change_stream_churn_thread_sleep_interval),
+            absl::Seconds(20));
+}
+
 TEST_F(ChangeStreamPartitionChurnerTest, ChangeStreamChurning) {
   std::string change_stream_one = "change_stream_one";
   ASSERT_EQ(1, db_->get_change_stream_partition_churner()->GetNumThreads());
 
   absl::SleepFor(
-      absl::GetFlag(FLAGS_change_stream_churn_thread_sleep_interval) * 5);
+      kChurnInterval * 5);
 
   GOOGLESQL_ASSERT_OK_AND_ASSIGN(StaleAndActivePartitions stale_and_active_partitions,
                        GetChangeStreamPartitions(change_stream_one, db_.get()));
@@ -314,7 +353,7 @@ TEST_F(ChangeStreamPartitionChurnerTest, ChangeStreamChurning) {
   ASSERT_EQ(2, db_->get_change_stream_partition_churner()->GetNumThreads());
 
   absl::SleepFor(
-      absl::GetFlag(FLAGS_change_stream_churn_thread_sleep_interval) * 5);
+      kChurnInterval * 5);
 
   GOOGLESQL_ASSERT_OK_AND_ASSIGN(stale_and_active_partitions,
                        GetChangeStreamPartitions(change_stream_one, db_.get()));
@@ -409,7 +448,7 @@ TEST_F(ChangeStreamPartitionChurnerTest, ChangeStreamSplitAndMerge) {
   }
 
   absl::SleepFor(
-      absl::GetFlag(FLAGS_change_stream_churn_thread_sleep_interval) * 5);
+      kChurnInterval * 5);
   ChurnPartitionsForChangeStream(change_stream_disable_churning);
 
   // One token has split, the other has moved. Thus, there should be 3 active
@@ -469,7 +508,7 @@ TEST_F(ChangeStreamPartitionChurnerTest, ChangeStreamSplitAndMerge) {
   merge_occurred = false;
   // Run the churner a second time, verify that one of the tokens has merged.
   absl::SleepFor(
-      absl::GetFlag(FLAGS_change_stream_churn_thread_sleep_interval) * 5);
+      kChurnInterval * 5);
   ChurnPartitionsForChangeStream(change_stream_disable_churning);
   // Two tokens have merged, the other token has moved. Thus, there should be
   // 2+3=5 stale tokens, and two active tokens.
@@ -514,7 +553,7 @@ TEST_F(ChangeStreamPartitionChurnerTest, ChangeStreamSplitAndMerge) {
   // Run the churner a third time, verify that one of the tokens has split
   // again.
   absl::SleepFor(
-      absl::GetFlag(FLAGS_change_stream_churn_thread_sleep_interval) * 5);
+      kChurnInterval * 5);
   ChurnPartitionsForChangeStream(change_stream_disable_churning);
   // One token has split, the other has moved. Thus, there should be 5+2=7
   // stale tokens, and three active tokens.
@@ -605,7 +644,7 @@ TEST_F(ChangeStreamPartitionChurnerTest,
 
   // Sleep to let churning happen.
   absl::SleepFor(
-      absl::GetFlag(FLAGS_change_stream_churn_thread_sleep_interval) * 5);
+      kChurnInterval * 5);
   ChurnPartitionsForChangeStream(change_stream);
 
   // Both initial partitions churned: the SPLIT partition split into two
@@ -675,7 +714,7 @@ TEST_F(ChangeStreamPartitionChurnerTest,
 
   // Churn again to merge.
   absl::SleepFor(
-      absl::GetFlag(FLAGS_change_stream_churn_thread_sleep_interval) * 5);
+      kChurnInterval * 5);
   ChurnPartitionsForChangeStream(change_stream);
 
   GOOGLESQL_ASSERT_OK_AND_ASSIGN(stale_and_active_partitions,

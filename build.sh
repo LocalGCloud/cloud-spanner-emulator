@@ -68,6 +68,8 @@ Environment Variables:
   SPANNER_PUSH_CACHE        Set to 1 to enable pushing cache to Docker Hub
   SPANNER_CACHE_REPO        Docker Hub cache repository
   SPANNER_PLATFORM          Target architecture (arm64, amd64)
+  SPANNER_TEST_TARGETS      Space-separated Bazel test targets for --run-tests
+                            (default: //frontend/collections:database_manager_test)
   SPANNER_BUILDER           Buildx builder name (default: spanner-emulator-local)
   SPANNER_REGISTRY_CACHE    Custom registry cache ref (or empty to disable)
   SPANNER_LOCAL_CACHE_DIR   Local directory for BuildKit cache
@@ -91,6 +93,7 @@ NO_CACHE=0
 FORCE_FETCH="${SPANNER_FORCE_FETCH:-0}"
 SKIP_FETCH="${SPANNER_SKIP_FETCH:-0}"
 RUN_TESTS="${SPANNER_RUN_TESTS:-0}"
+TEST_TARGETS="${SPANNER_TEST_TARGETS:-//frontend/collections:database_manager_test}"
 BAZEL_JOBS_CLI=""
 
 for arg in "$@"; do
@@ -339,6 +342,7 @@ else
 fi
 BUILD_ARGS+=(--build-arg "BASE_IMAGE=${BASE_IMAGE}")
 BUILD_ARGS+=(--build-arg "RUN_TESTS=${RUN_TESTS}")
+BUILD_ARGS+=(--build-arg "TEST_TARGETS=${TEST_TARGETS}")
 
 if [ "$NO_CACHE" -eq 1 ]; then
   echo "  Clean build: all BuildKit caches disabled (--no-cache)"
