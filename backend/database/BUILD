@@ -51,6 +51,7 @@ cc_library(
         "//backend/storage",
         "//backend/storage:in_memory_storage",
         "//backend/storage:persistent_storage",
+        "//backend/storage/iceberg:iceberg_storage",
         "//backend/stats:system_stats",
         "//backend/storage:sequence_state_store",
         "//backend/storage:user_split_point_store",
@@ -200,5 +201,35 @@ cc_test(
         "@com_google_googlesql//googlesql/public:value",
         "@com_google_googlesql//googlesql/base/testing:status_matchers",
         "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "iceberg_database_test",
+    srcs = [
+        "iceberg_database_test.cc",
+    ],
+    deps = [
+        ":database",
+        "//backend/access:read",
+        "//backend/access:write",
+        "//backend/datamodel:key",
+        "//backend/datamodel:key_range",
+        "//backend/datamodel:key_set",
+        "//backend/schema/updater:schema_updater",
+        "//backend/storage/iceberg:iceberg_storage",
+        "//backend/transaction:read_only_transaction",
+        "//backend/transaction:read_write_transaction",
+        "//common:clock",
+        "//common:config",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/time",
+        "@com_google_googletest//:gtest_main",
+        "@com_google_googlesql//googlesql/base/testing:status_matchers",
+        "@com_google_googlesql//googlesql/public:json_value",
+        "@com_google_googlesql//googlesql/public:numeric_value",
+        "@com_google_googlesql//googlesql/public:value",
+        "@json//:json",
     ],
 )

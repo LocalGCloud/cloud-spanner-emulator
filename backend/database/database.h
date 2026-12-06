@@ -228,6 +228,10 @@ class Database {
   // shows them until they expire. The emulator does not split its storage.
   absl::Status AddSplitPoints(const std::vector<UserSplitPoint>& split_points);
 
+  // Flushes any pending persistent storage checkpoints (e.g. Apache Iceberg v3
+  // + Parquet snapshots) before graceful process termination.
+  void FlushPersistentStorage();
+
  private:
   Database();
   // Delete copy and assignment operators since database shouldn't be copyable.

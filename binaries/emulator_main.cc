@@ -720,6 +720,7 @@ static void SaveStatisticsOnTermination(sigset_t signals, Server* server) {
     for (const auto& database :
          server->env()->database_manager()->ListAllDatabases()) {
       database->backend()->stats_collector()->Persist();
+      database->backend()->FlushPersistentStorage();
     }
     std::signal(signal, SIG_DFL);
     pthread_sigmask(SIG_UNBLOCK, &signals, nullptr);

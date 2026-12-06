@@ -83,8 +83,20 @@ void set_lock_wait_timeout_ms(int milliseconds);
 
 // Returns the directory path for persistent data storage.
 // When empty (default), the emulator uses in-memory storage.
-// When set, the emulator uses LevelDB-backed persistent storage.
+// When set, the emulator uses persistent storage selected by storage_backend().
 std::string data_dir();
+
+// Persistent storage backend when --data_dir is set:
+//   "auto" (default): uses Apache Iceberg v3 + Parquet + WAL for new
+//                     directories and auto-detects legacy LevelDB directories.
+//   "iceberg":        always uses Apache Iceberg v3 + Parquet + WAL.
+//   "leveldb":        always uses legacy LevelDB persistent storage.
+std::string storage_backend();
+
+void set_storage_backend(const std::string& backend);
+
+// If true, fsync each WAL commit frame in the Iceberg storage backend.
+bool wal_fsync();
 
 // If true, a database that fails to restore from --data_dir at startup (for
 // example due to a data-integrity violation discovered only at reload time)

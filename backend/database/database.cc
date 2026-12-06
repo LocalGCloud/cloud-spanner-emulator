@@ -48,6 +48,7 @@
 #include "backend/schema/updater/schema_updater.h"
 #include "backend/schema/updater/scoped_schema_change_lock.h"
 #include "backend/stats/system_stats_collector.h"
+#include "backend/storage/iceberg/iceberg_storage.h"
 #include "backend/storage/in_memory_storage.h"
 #include "backend/storage/persistent_storage.h"
 #include "backend/transaction/options.h"
@@ -110,7 +111,22 @@ Database::Database()
 
 Database::~Database() {
   if (storage_ != nullptr) {
+    if (auto* iceberg_storage =
+            dynamic_cast<iceberg::IcebergStorage*>(storage_.get());
+        iceberg_storage != nullptr) {
+      (void)iceberg_storage->CheckpointNow();
+      iceberg_storage->SetSchemaProvider(nullptr);
+    }
     storage_->SetNamedTypeLookup(nullptr);
+  }
+}
+
+void Database::FlushPersistentStorage() {
+  if (storage_ == nullptr) return;
+  if (auto* iceberg_storage =
+          dynamic_cast<iceberg::IcebergStorage*>(storage_.get());
+      iceberg_storage != nullptr) {
+    (void)iceberg_storage->CheckpointNow();
   }
 }
 
@@ -200,11 +216,26 @@ absl::StatusOr<std::unique_ptr<Database>> Database::Create(
     GOOGLESQL_ASSIGN_OR_RETURN(
         const std::string storage_directory,
         PersistentStorageDirectory(data_dir, storage_namespace));
-    auto persistent_storage = PersistentStorage::Create(storage_directory);
-    if (!persistent_storage.ok()) {
-      return persistent_storage.status();
+    const std::string backend = config::storage_backend();
+    const bool use_leveldb =
+        backend == "leveldb" ||
+        (backend != "iceberg" &&
+         iceberg::IcebergStorage::IsLevelDbDirectory(storage_directory));
+    if (use_leveldb) {
+      auto persistent_storage = PersistentStorage::Create(storage_directory);
+      if (!persistent_storage.ok()) {
+        return persistent_storage.status();
+      }
+      database->storage_ = std::move(*persistent_storage);
+    } else {
+      auto iceberg_storage =
+          iceberg::IcebergStorage::Create(storage_directory,
+                                          config::wal_fsync());
+      if (!iceberg_storage.ok()) {
+        return iceberg_storage.status();
+      }
+      database->storage_ = std::move(*iceberg_storage);
     }
-    database->storage_ = std::move(*persistent_storage);
     // Statistics are kept next to the storage, so deleting the database's
     // directory deletes them too.
     database->stats_collector_ = std::make_unique<SystemStatsCollector>(
@@ -357,6 +388,15 @@ absl::StatusOr<std::unique_ptr<Database>> Database::Create(
 
   database->storage_->SetVersionRetentionPeriod(
       database->versioned_catalog_->version_retention_period());
+
+  if (auto* iceberg_storage =
+          dynamic_cast<iceberg::IcebergStorage*>(database->storage_.get());
+      iceberg_storage != nullptr) {
+    iceberg_storage->SetSchemaProvider(
+        [catalog = database->versioned_catalog_.get()]() -> const Schema* {
+          return catalog != nullptr ? catalog->GetLatestSchema() : nullptr;
+        });
+  }
 
   // Created last because their threads may use the database once started.
   database->table_size_sampler_ = std::make_unique<TableSizeSampler>(
@@ -589,6 +629,25 @@ absl::Time Database::VersionRetentionFloor() const {
 absl::StatusOr<Database::BackupCheckpoint> Database::CreateBackupCheckpoint(
     const std::string& output_dir, absl::Time version_time,
     absl::Time changed_since) const {
+  if (const auto* iceberg_storage =
+          dynamic_cast<const iceberg::IcebergStorage*>(storage_.get());
+      iceberg_storage != nullptr) {
+    BackupCheckpoint checkpoint;
+    iceberg::IcebergSnapshot snapshot;
+    GOOGLESQL_ASSIGN_OR_RETURN(
+        checkpoint.capture_time,
+        lock_manager_->RunWithCommitSerialization([&]() -> absl::Status {
+          snapshot = iceberg_storage->TakeSnapshot();
+          return absl::OkStatus();
+        }));
+    checkpoint.schema = versioned_catalog_->GetSchema(version_time);
+    GOOGLESQL_ASSIGN_OR_RETURN(
+        checkpoint.changed_bytes,
+        iceberg_storage->CreateCheckpoint(output_dir, version_time,
+                                          changed_since, snapshot,
+                                          checkpoint.schema));
+    return checkpoint;
+  }
   const auto* persistent_storage =
       dynamic_cast<const PersistentStorage*>(storage_.get());
   if (persistent_storage == nullptr) {

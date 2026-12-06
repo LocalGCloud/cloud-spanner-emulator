@@ -47,7 +47,16 @@ ABSL_FLAG(bool, disable_query_null_filtered_index_check, false,
 ABSL_FLAG(std::string, data_dir, "",
           "Directory path for persistent data storage. When empty (default), "
           "the emulator uses in-memory storage. When set, the emulator uses "
-          "LevelDB-backed persistent storage at the specified directory.");
+          "persistent storage selected by --storage_backend.");
+
+ABSL_FLAG(std::string, storage_backend, "auto",
+          "Persistent storage backend when --data_dir is set: 'auto' (default: "
+          "Iceberg v3 + Parquet + WAL for new directories, auto-detects legacy "
+          "LevelDB directories), 'iceberg', or 'leveldb'.");
+
+ABSL_FLAG(bool, wal_fsync, false,
+          "If true, fsync each WAL commit frame in the Iceberg storage backend "
+          "for power-loss durability (slower commits).");
 
 ABSL_FLAG(bool, repair_corrupted_databases, false,
           "If true, a database that fails to restore from --data_dir at "
@@ -148,6 +157,14 @@ void set_lock_wait_timeout_ms(int milliseconds) {
 }
 
 std::string data_dir() { return absl::GetFlag(FLAGS_data_dir); }
+
+std::string storage_backend() { return absl::GetFlag(FLAGS_storage_backend); }
+
+void set_storage_backend(const std::string& backend) {
+  absl::SetFlag(&FLAGS_storage_backend, backend);
+}
+
+bool wal_fsync() { return absl::GetFlag(FLAGS_wal_fsync); }
 
 bool repair_corrupted_databases() {
   return absl::GetFlag(FLAGS_repair_corrupted_databases);

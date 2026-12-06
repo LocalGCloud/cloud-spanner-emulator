@@ -85,6 +85,10 @@ var (
 		"If true, the emulator will print all third-party notices to stdout.")
 	dataDir = flag.String("data_dir", "",
 		"Directory for persistent storage. When set, data survives restarts.")
+	storageBackend = flag.String("storage_backend", "auto",
+		"Persistent storage backend when --data_dir is set: 'auto' (default: Iceberg v3 + Parquet + WAL for new dirs, auto-detects legacy LevelDB), 'iceberg', or 'leveldb'.")
+	walFsync = flag.Bool("wal_fsync", false,
+		"If true, fsync each WAL commit frame in the Iceberg storage backend.")
 	repairCorruptedDatabases = flag.Bool("repair_corrupted_databases", false,
 		"If true, a database that fails to restore from --data_dir at startup is "+
 			"quarantined: its folder is moved under --data_dir/.quarantine and its "+
@@ -197,6 +201,8 @@ func main() {
 		RowDeletionPolicySweepIntervalSeconds:          *rowDeletionPolicySweepIntervalSeconds,
 		LockWaitTimeoutMs:                              *lockWaitTimeoutMs,
 		DataDir:                                        *dataDir,
+		StorageBackend:                                 *storageBackend,
+		WalFsync:                                       *walFsync,
 		RemoteFunctionsHostPort:                        *remoteFunctionsHostPort,
 	}
 	gw := gateway.New(gwopts)

@@ -68,6 +68,8 @@ type Options struct {
 	RowDeletionPolicySweepIntervalSeconds          int
 	LockWaitTimeoutMs                              int
 	DataDir                                        string
+	StorageBackend                                 string
+	WalFsync                                       bool
 	RemoteFunctionsHostPort                        string
 }
 
@@ -89,6 +91,12 @@ func emulatorArgs(opts Options) []string {
 	}
 	if opts.DataDir != "" {
 		args = append(args, "--data_dir", opts.DataDir)
+	}
+	if opts.StorageBackend != "" {
+		args = append(args, "--storage_backend", opts.StorageBackend)
+	}
+	if opts.WalFsync {
+		args = append(args, "--wal_fsync")
 	}
 	if opts.RemoteFunctionsHostPort != "" {
 		args = append(args, "--remote_functions_host_port", opts.RemoteFunctionsHostPort)

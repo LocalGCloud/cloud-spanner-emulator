@@ -58,7 +58,19 @@ emulator_main --host_port=localhost:9010 --data_dir=/path/to/data
 | Flag | `emulator_main` | `gateway_main` and Docker | Effect |
 |------|-----------------|---------------------------|--------|
 | `--data_dir` | Yes | Yes, passed to `emulator_main` | Directory for persistent state. Empty (the default) means in-memory mode. |
+| `--storage_backend` | Yes | Yes, passed to `emulator_main` | Persistent storage backend: `auto` (default: Apache Iceberg v3 + Parquet + CRC32C WAL for new directories, auto-detects legacy LevelDB directories), `iceberg`, or `leveldb`. |
+| `--wal_fsync` | Yes | Yes, passed to `emulator_main` | If true, `fsync` each WAL commit frame in the Iceberg backend. Default `false`. |
 | `--repair_corrupted_databases` | Yes | Yes, passed to `emulator_main` | Quarantines databases that fail to restore. See [Quarantine](#quarantine). |
+
+### Apache Iceberg v3 + Parquet + WAL Storage
+
+New `--data_dir` databases default to the `iceberg` storage backend (`format.json` with `"format": "iceberg-wal-v1"`, `"iceberg_format_version": 3`). Each database's `storage/` directory contains:
+
+- `wal/*.wal`: append-only CRC32C-framed binary commit log for fast OLTP commits, full MVCC history, secondary indexes, sequences, split points, change streams, and queues.
+- `iceberg/<TableName>/`: standard **Apache Iceberg v3** (`format-version: 3`, native `timestamptz_ns`, row lineage, Avro OCF manifest lists and manifests, `version-hint.text`) backed by Snappy-compressed Parquet files (`data/*.parquet`), flushed on checkpoint, backup, and graceful `SIGTERM`/`SIGINT` shutdown, and directly readable by DuckDB (`iceberg_scan`, `read_parquet`), Spark, and external loaders.
+- Optional `source.json` (`{"mode": "overlay", "read_only": false, "base_iceberg_dir": "/path/to/iceberg"}`) or `base-iceberg/` directory to seed a database from an immutable Iceberg/Parquet base while isolating local writes to `wal/` and `iceberg/`.
+
+The legacy LevelDB implementation remains untouched and selectable via `--storage_backend=leveldb` (and is auto-detected for existing LevelDB directories).
 
 ## What persists
 

@@ -49,6 +49,7 @@ cc_library(
     deps = [
         ":atomic_file",
         ":schema_change_batch",
+        "//backend/storage/iceberg:iceberg_storage",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
@@ -85,6 +86,7 @@ cc_library(
         ":backup_catalog",
         ":atomic_file",
         ":schema_change_batch",
+        "//backend/storage/iceberg:iceberg_storage",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/synchronization",

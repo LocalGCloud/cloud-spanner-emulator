@@ -35,6 +35,7 @@
 #include "frontend/persistence/atomic_file.h"
 #include "nlohmann/json.hpp"
 #include "googlesql/base/status_macros.h"
+#include "backend/storage/iceberg/iceberg_storage.h"
 #include "leveldb/db.h"
 
 namespace google {
@@ -1112,6 +1113,17 @@ absl::Status BackupCatalog::ValidateSnapshotLocked(
     return absl::DataLossError(absl::StrCat(
         "Backup snapshot is missing, unsafe, or unreadable: ", backup_name,
         error ? absl::StrCat(": ", error.message()) : ""));
+  }
+  if (backend::iceberg::IcebergStorage::IsIcebergDirectory(
+          snapshot_directory)) {
+    absl::Status status =
+        backend::iceberg::IcebergStorage::ValidateDirectory(snapshot_directory);
+    if (!status.ok()) {
+      return absl::DataLossError(
+          absl::StrCat("Backup snapshot is unreadable: ", backup_name, ": ",
+                       status.message()));
+    }
+    return absl::OkStatus();
   }
   leveldb::Options options;
   options.create_if_missing = false;
