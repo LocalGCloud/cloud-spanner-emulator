@@ -115,10 +115,11 @@ chopping) have been resolved and covered by regression tests.
 - `INFORMATION_SCHEMA.DATABASE_OPTIONS` projects stored `default_leader`,
   `witness_location`, and `read_lease_regions`; they don't change physical
   placement.
-- `encryption_config` is ignored by `CreateDatabase`. `RestoreDatabase`,
-  `CreateBackup`, `CopyBackup`, and backup schedules accept the Google-default
-  encryption types and report Google default encryption; customer-managed
-  keys return `UNIMPLEMENTED` because local data is plaintext.
+- `CreateDatabase`, `RestoreDatabase`, `CreateBackup`, `CopyBackup`, and
+  backup schedules accept the Google-default encryption types (an empty
+  `encryption_config` on `CreateDatabase`) and report Google default
+  encryption; customer-managed keys (`kms_key_name` or `kms_key_names` on
+  `CreateDatabase`) return `UNIMPLEMENTED` because local data is plaintext.
 - `MoveInstance` changes metadata and returns a completed operation without a
   physical move (fork). This build's request proto lacks the currently
   documented per-database move configuration. `FetchCacheUpdate` returns no
@@ -127,7 +128,13 @@ chopping) have been resolved and covered by regression tests.
   with `--data_dir`, but it doesn't change how data is stored. The split key
   text in that table approximates production's format.
 - Instance configs, node counts and processing units are metadata; there is
-  no capacity.
+  no capacity. `CreateInstance` and `CreateInstancePartition` return
+  `INVALID_ARGUMENT` for `autoscaling_config`, and `CreateInstance` for any
+  `edition`, `instance_type` `FREE_INSTANCE`,
+  `default_backup_schedule_type` `AUTOMATIC` and `replica_compute_capacity`,
+  rather than accepting and dropping them. Unset values are accepted, as are
+  `instance_type` `PROVISIONED` and `default_backup_schedule_type` `NONE`;
+  `GetInstance` does not echo them.
 - Local schema limits and the 100-databases-per-instance quota are enforced
   (`--override_max_databases_per_instance` raises the latter). Commit and
   BatchWrite reject more than 80,000 distinct explicit write cells; index,

@@ -14,6 +14,7 @@
 // limitations under the License.
 //
 
+#include <functional>
 #include <limits>
 #include <string>
 #include <vector>
@@ -167,6 +168,80 @@ TEST_F(InstanceApiTest, CreateInstance) {
           }
         }
       )pb")));
+}
+
+// CreateInstance must refuse the fields the emulator cannot honour instead of
+// accepting and dropping them (UpdateInstance refuses the same mask paths).
+TEST_F(InstanceApiTest, CreateInstanceRefusesUnsupportedFields) {
+  const auto create = [&](const std::string& id,
+                          const std::function<void(instance_api::Instance*)>&
+                              mutate) {
+    instance_api::CreateInstanceRequest request;
+    request.set_parent(test_project_uri_);
+    request.set_instance_id(id);
+    instance_api::Instance* instance = request.mutable_instance();
+    instance->set_config(
+        MakeInstanceConfigUri(test_project_name_, kTestConfigId));
+    instance->set_display_name(id);
+    instance->set_node_count(1);
+    mutate(instance);
+    longrunning::Operation operation;
+    grpc::ClientContext context;
+    return test_env()->instance_admin_client()->CreateInstance(
+        &context, request, &operation);
+  };
+  const auto refused = [&](const std::string& id, const std::string& field,
+                           const std::function<void(instance_api::Instance*)>&
+                               mutate) {
+    EXPECT_THAT(
+        create(id, mutate),
+        StatusIs(absl::StatusCode::kInvalidArgument,
+                 testing::HasSubstr(
+                     absl::StrCat("Unsupported instance create field: ",
+                                  field))))
+        << field;
+    // The refused request must not leave an instance behind.
+    instance_api::Instance instance;
+    EXPECT_THAT(GetInstance(id, &instance),
+                StatusIs(absl::StatusCode::kNotFound))
+        << field;
+  };
+
+  refused("refuse-autoscaling", "autoscaling_config",
+          [](instance_api::Instance* i) { i->mutable_autoscaling_config(); });
+  refused("refuse-edition-std", "edition", [](instance_api::Instance* i) {
+    i->set_edition(instance_api::Instance::STANDARD);
+  });
+  refused("refuse-edition-ent", "edition", [](instance_api::Instance* i) {
+    i->set_edition(instance_api::Instance::ENTERPRISE_PLUS);
+  });
+  refused("refuse-free", "instance_type", [](instance_api::Instance* i) {
+    i->set_instance_type(instance_api::Instance::FREE_INSTANCE);
+  });
+  refused("refuse-backup-auto", "default_backup_schedule_type",
+          [](instance_api::Instance* i) {
+            i->set_default_backup_schedule_type(
+                instance_api::Instance::AUTOMATIC);
+          });
+  refused("refuse-replica-cap", "replica_compute_capacity",
+          [](instance_api::Instance* i) {
+            i->add_replica_compute_capacity();
+          });
+
+  // Defaults, and values that match the emulator's actual behaviour, are
+  // still accepted so existing clients keep working.
+  GOOGLESQL_EXPECT_OK(create("accept-default", [](instance_api::Instance*) {}));
+  GOOGLESQL_EXPECT_OK(
+      create("accept-explicit-default", [](instance_api::Instance* i) {
+        i->set_edition(instance_api::Instance::EDITION_UNSPECIFIED);
+        i->set_instance_type(instance_api::Instance::INSTANCE_TYPE_UNSPECIFIED);
+        i->set_default_backup_schedule_type(
+            instance_api::Instance::DEFAULT_BACKUP_SCHEDULE_TYPE_UNSPECIFIED);
+      }));
+  GOOGLESQL_EXPECT_OK(create("accept-provisioned", [](instance_api::Instance* i) {
+    i->set_instance_type(instance_api::Instance::PROVISIONED);
+    i->set_default_backup_schedule_type(instance_api::Instance::NONE);
+  }));
 }
 
 TEST_F(InstanceApiTest, InstanceAlreadyExists) {

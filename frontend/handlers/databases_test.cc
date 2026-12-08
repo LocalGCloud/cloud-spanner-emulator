@@ -16,6 +16,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -851,6 +852,53 @@ TEST_F(DatabaseApiTest, CreateDatabaseWithInvalidInitialSchema) {
   EXPECT_THAT(
       CreateDatabase(test_instance_uri_, test_database_name_, {"INVALID DDL"}),
       StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST_F(DatabaseApiTest, CreateDatabaseRefusesCustomerManagedEncryption) {
+  const auto create = [&](const std::string& name,
+                          const std::function<void(
+                              database_api::EncryptionConfig*)>& mutate) {
+    grpc::ClientContext context;
+    database_api::CreateDatabaseRequest request;
+    request.set_parent(test_instance_uri_);
+    request.set_create_statement(
+        absl::StrCat("CREATE DATABASE `", name, "`"));
+    mutate(request.mutable_encryption_config());
+    operations_api::Operation operation;
+    return test_env()->database_admin_client()->CreateDatabase(
+        &context, request, &operation);
+  };
+  const std::string key =
+      "projects/p/locations/l/keyRings/r/cryptoKeys/k";
+
+  // A customer-managed key is refused as it is for backups, and nothing is
+  // created.
+  EXPECT_THAT(create("cmek-single",
+                     [&](database_api::EncryptionConfig* config) {
+                       config->set_kms_key_name(key);
+                     }),
+              StatusIs(absl::StatusCode::kUnimplemented,
+                       testing::HasSubstr("CUSTOMER_MANAGED_ENCRYPTION")));
+  EXPECT_THAT(create("cmek-multi",
+                     [&](database_api::EncryptionConfig* config) {
+                       config->add_kms_key_names(key);
+                     }),
+              StatusIs(absl::StatusCode::kUnimplemented));
+  database_api::Database database;
+  EXPECT_THAT(
+      GetDatabase(MakeDatabaseUri(test_instance_uri_, "cmek-single"),
+                  &database),
+      StatusIs(absl::StatusCode::kNotFound));
+
+  // An empty encryption_config means Google default encryption and is still
+  // accepted, as is no encryption_config at all.
+  GOOGLESQL_EXPECT_OK(
+      create("default-enc", [](database_api::EncryptionConfig*) {}));
+  GOOGLESQL_EXPECT_OK(
+      GetDatabase(MakeDatabaseUri(test_instance_uri_, "default-enc"),
+                  &database));
+  EXPECT_FALSE(database.has_encryption_config());
+  EXPECT_EQ(database.encryption_info_size(), 0);
 }
 
 TEST_F(DatabaseApiTest, CreateDuplicateDatabaseReturnsAlreadyExists) {

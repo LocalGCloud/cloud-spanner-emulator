@@ -234,6 +234,14 @@ absl::Status CreateInstancePartition(
   }
   GOOGLESQL_RETURN_IF_ERROR(
       ValidateInstancePartitionId(request->instance_partition_id()));
+  // InstancePartition stores no autoscaling state, so refuse it rather than
+  // accept and drop it. UpdateInstancePartition refuses the same mask path.
+  if (request->instance_partition().has_autoscaling_config()) {
+    return absl::InvalidArgumentError(
+        "Unsupported instance partition create field: autoscaling_config "
+        "(autoscaling is not emulated; set node_count or processing_units "
+        "instead)");
+  }
   instance_api::InstancePartition partition_request =
       request->instance_partition();
   GOOGLESQL_ASSIGN_OR_RETURN(

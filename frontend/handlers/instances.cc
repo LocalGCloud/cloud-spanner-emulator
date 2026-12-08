@@ -25,6 +25,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
 #include "absl/strings/strip.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
@@ -88,6 +89,56 @@ absl::StatusOr<bool> InstanceMatchesFilter(
     return absl::InvalidArgumentError(
         absl::StrCat("Unsupported instance filter field: ", field));
   });
+}
+
+// Refuses CreateInstance fields that the emulator would otherwise accept and
+// silently drop: Instance stores neither a configuration for them nor a value
+// to return. UpdateInstance refuses the same paths through its field mask.
+// Unset or default values are accepted so existing clients keep working.
+absl::Status ValidateCreateInstanceFields(
+    const instance_api::Instance& instance) {
+  const auto unsupported = [](absl::string_view field,
+                              absl::string_view detail) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Unsupported instance create field: ", field, " (",
+                     detail, ")"));
+  };
+  if (instance.has_autoscaling_config()) {
+    return unsupported("autoscaling_config",
+                       "autoscaling is not emulated; set node_count or "
+                       "processing_units instead");
+  }
+  if (instance.edition() != instance_api::Instance::EDITION_UNSPECIFIED) {
+    return unsupported(
+        "edition", absl::StrCat(instance_api::Instance::Edition_Name(
+                                    instance.edition()),
+                                " is not supported; the emulator has no "
+                                "editions, leave edition unset"));
+  }
+  // The emulator only models provisioned capacity (no free-instance limits or
+  // expiry), so PROVISIONED describes it exactly.
+  if (instance.instance_type() !=
+          instance_api::Instance::INSTANCE_TYPE_UNSPECIFIED &&
+      instance.instance_type() != instance_api::Instance::PROVISIONED) {
+    return unsupported("instance_type",
+                       "only PROVISIONED is supported; leave instance_type "
+                       "unset or use PROVISIONED");
+  }
+  // The emulator never creates default backup schedules, which is NONE.
+  if (instance.default_backup_schedule_type() !=
+          instance_api::Instance::DEFAULT_BACKUP_SCHEDULE_TYPE_UNSPECIFIED &&
+      instance.default_backup_schedule_type() !=
+          instance_api::Instance::NONE) {
+    return unsupported(
+        "default_backup_schedule_type",
+        "only NONE is supported; the emulator never creates default backup "
+        "schedules");
+  }
+  if (instance.replica_compute_capacity_size() > 0) {
+    return unsupported("replica_compute_capacity",
+                       "per-replica compute capacity is not emulated");
+  }
+  return absl::OkStatus();
 }
 
 absl::StatusOr<std::string> CanonicalInstanceConfig(
@@ -277,6 +328,7 @@ absl::Status CreateInstance(RequestContext* ctx,
 
   // Validate labels.
   GOOGLESQL_RETURN_IF_ERROR(ValidateLabels(request->instance().labels()));
+  GOOGLESQL_RETURN_IF_ERROR(ValidateCreateInstanceFields(request->instance()));
   instance_api::Instance instance_request = request->instance();
   GOOGLESQL_ASSIGN_OR_RETURN(
       const std::string canonical_config,

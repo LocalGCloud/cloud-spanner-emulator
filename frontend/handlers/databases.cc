@@ -156,6 +156,22 @@ absl::Status ListDatabases(RequestContext* ctx,
 }
 REGISTER_GRPC_HANDLER(DatabaseAdmin, ListDatabases);
 
+// Validates CreateDatabaseRequest.encryption_config. The emulator encrypts
+// nothing, so Google default encryption (no keys) is accepted and a
+// customer-managed key is refused with the same status and wording as
+// CreateBackup, CopyBackup and RestoreDatabase (see ValidateEncryptionConfig in
+// backups.cc). The database EncryptionConfig has no encryption_type: setting a
+// key is what selects customer-managed encryption.
+static absl::Status ValidateDatabaseEncryptionConfig(
+    const database_api::EncryptionConfig& config) {
+  if (!config.kms_key_name().empty() || !config.kms_key_names().empty()) {
+    return absl::UnimplementedError(
+        "CUSTOMER_MANAGED_ENCRYPTION is not supported by the emulator, which "
+        "stores backups and databases unencrypted");
+  }
+  return absl::OkStatus();
+}
+
 // Creates a new database within an instance.
 absl::Status CreateDatabase(RequestContext* ctx,
                             const database_api::CreateDatabaseRequest* request,
@@ -167,6 +183,10 @@ absl::Status CreateDatabase(RequestContext* ctx,
                              GetInstance(ctx, request->parent()));
   if (request->create_statement().empty()) {
     return error::CreateDatabaseMissingCreateStatement();
+  }
+  if (request->has_encryption_config()) {
+    GOOGLESQL_RETURN_IF_ERROR(
+        ValidateDatabaseEncryptionConfig(request->encryption_config()));
   }
 
   // Determine the database dialect.

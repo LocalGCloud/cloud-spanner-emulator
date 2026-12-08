@@ -395,6 +395,35 @@ TEST_F(InstancePartitionsApiTest, CreateInstancePartitionInvalidUnits) {
                                   "for values below 1000")));
 }
 
+TEST_F(InstancePartitionsApiTest, CreateInstancePartitionRefusesAutoscaling) {
+  instance_api::CreateInstancePartitionRequest request;
+  request.set_parent(test_instance_uri_);
+  request.set_instance_partition_id("autoscaled-partition");
+  request.mutable_instance_partition()->set_config(
+      MakeInstanceConfigUri(test_project_name_, kTestConfigId));
+  request.mutable_instance_partition()->set_display_name("autoscaled");
+  request.mutable_instance_partition()->set_node_count(1);
+  request.mutable_instance_partition()->mutable_autoscaling_config();
+
+  grpc::ClientContext context;
+  longrunning::Operation operation;
+  EXPECT_THAT(test_env()->instance_admin_client()->CreateInstancePartition(
+                  &context, request, &operation),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       testing::HasSubstr("Unsupported instance partition "
+                                          "create field: autoscaling_config")));
+
+  // The refused request must not leave a partition behind, and the same
+  // request without autoscaling_config is still accepted.
+  instance_api::InstancePartition partition;
+  EXPECT_THAT(GetInstancePartition("autoscaled-partition", &partition),
+              StatusIs(absl::StatusCode::kNotFound));
+  request.mutable_instance_partition()->clear_autoscaling_config();
+  grpc::ClientContext retry_context;
+  GOOGLESQL_EXPECT_OK(test_env()->instance_admin_client()->CreateInstancePartition(
+      &retry_context, request, &operation));
+}
+
 TEST_F(InstancePartitionsApiTest, UpdatesInstancePartitionDisplayName) {
   GOOGLESQL_ASSERT_OK(CreateInstancePartition("test-partition"));
   instance_api::UpdateInstancePartitionRequest request;

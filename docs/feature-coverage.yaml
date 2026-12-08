@@ -443,7 +443,7 @@
         "documentation": []
       },
       "verification": "tested",
-      "notes": "CreateInstance validates the instance ID, labels, config (emulator-config or a custom config), and node_count or processing_units, then completes its long-running operation immediately. Instances are persisted with --data_dir; capacity is not enforced."
+      "notes": "CreateInstance validates the instance ID, labels, config (emulator-config or a custom config), and node_count or processing_units, then completes its long-running operation immediately. Instances are persisted with --data_dir; capacity is not enforced. Fields the emulator cannot honour return INVALID_ARGUMENT instead of being dropped: autoscaling_config, edition (any value other than unspecified), instance_type FREE_INSTANCE, default_backup_schedule_type AUTOMATIC, and replica_compute_capacity. Unset values, instance_type PROVISIONED, and default_backup_schedule_type NONE match the emulator behaviour and are accepted (the emulator does not return them)."
     },
     {
       "id": "instance.get",
@@ -512,7 +512,7 @@
         "documentation": []
       },
       "verification": "tested",
-      "notes": "UpdateInstance validates display_name, node_count, processing_units and labels masks, stores the updated values, and returns a completed operation with Instance response and UpdateInstanceMetadata. A direct gRPC create/update/get probe passed after stopping and restarting emulator_main with the same disposable --data_dir. Other masks (including autoscaling_config, edition and config) return INVALID_ARGUMENT. Capacity remains metadata only; physical autoscaling and replication are separate not-applicable records. Packaged LocalCloud qualification remains open."
+      "notes": "UpdateInstance validates display_name, node_count, processing_units and labels masks, stores the updated values, and returns a completed operation with Instance response and UpdateInstanceMetadata. A direct gRPC create/update/get probe passed after stopping and restarting emulator_main with the same disposable --data_dir. Other masks (including autoscaling_config, edition and config) return INVALID_ARGUMENT, as do the same unsupported fields on CreateInstance. Capacity remains metadata only; physical autoscaling and replication are separate not-applicable records. Packaged LocalCloud qualification remains open."
     },
     {
       "id": "instance.delete",
@@ -585,7 +585,7 @@
         "documentation": []
       },
       "verification": "tested",
-      "notes": "CreateDatabase supports both dialects, extra_statements, and proto_descriptors, and completes its operation immediately. An instance holds at most 100 databases unless --override_max_databases_per_instance (or the MAX_DATABASES_PER_INSTANCE environment variable for gateway_main) raises it. encryption_config is ignored."
+      "notes": "CreateDatabase supports both dialects, extra_statements, and proto_descriptors, and completes its operation immediately. An instance holds at most 100 databases unless --override_max_databases_per_instance (or the MAX_DATABASES_PER_INSTANCE environment variable for gateway_main) raises it. A customer-managed key in encryption_config (kms_key_name or kms_key_names) returns UNIMPLEMENTED, as it does for backups; an empty encryption_config is accepted as Google default encryption."
     },
     {
       "id": "database.get",
@@ -3351,7 +3351,7 @@
         ]
       },
       "verification": "unverified",
-      "notes": "The emulator does not encrypt data with customer-managed keys. encryption_config on CreateDatabase is ignored. RestoreDatabase, CreateBackup, CopyBackup, and backup schedules accept the Google-default types (GOOGLE_DEFAULT_ENCRYPTION, USE_DATABASE_ENCRYPTION, USE_CONFIG_DEFAULT_OR_BACKUP_ENCRYPTION) and report Google default encryption; customer-managed keys return UNIMPLEMENTED rather than writing plaintext with a claimed key."
+      "notes": "The emulator does not encrypt data with customer-managed keys. CreateDatabase, RestoreDatabase, CreateBackup, CopyBackup, and backup schedules accept the Google-default types (GOOGLE_DEFAULT_ENCRYPTION, USE_DATABASE_ENCRYPTION, USE_CONFIG_DEFAULT_OR_BACKUP_ENCRYPTION) and report Google default encryption; customer-managed keys return UNIMPLEMENTED (kms_key_name or kms_key_names on CreateDatabase, an encryption type on the others) rather than writing plaintext with a claimed key."
     },
     {
       "id": "security.audit_logs",
@@ -3397,7 +3397,7 @@
         "documentation": []
       },
       "verification": "tested",
-      "notes": "Instance partition create, get, list (paginated), update, delete, and ListInstancePartitionOperations work and are persisted with --data_dir; referencing_databases lists databases whose placements use the partition. Update returns typed operation metadata; the operation list applies AIP-160 filters with bounded, filter-bound pagination. Delete fails with FAILED_PRECONDITION while a placement uses the partition, and partitions are deleted with their instance. Regions and capacity are metadata only (see ops.replication)."
+      "notes": "Instance partition create, get, list (paginated), update, delete, and ListInstancePartitionOperations work and are persisted with --data_dir; referencing_databases lists databases whose placements use the partition. CreateInstancePartition returns INVALID_ARGUMENT for autoscaling_config rather than dropping it. Update returns typed operation metadata; the operation list applies AIP-160 filters with bounded, filter-bound pagination. Delete fails with FAILED_PRECONDITION while a placement uses the partition, and partitions are deleted with their instance. Regions and capacity are metadata only (see ops.replication)."
     },
     {
       "id": "ops.replication",
