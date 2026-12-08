@@ -99,6 +99,8 @@ cc_library(
     ],
     deps = [
         "//frontend/converters:time",
+        "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/strings",
         "@com_google_absl//absl/synchronization",
         "@com_google_absl//absl/time",
         "@com_google_googleapis//google/spanner/admin/instance/v1:instance_cc_grpc",

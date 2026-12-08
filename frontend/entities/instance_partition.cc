@@ -19,6 +19,10 @@
 #include <cstdint>
 #include <string>
 
+#include "absl/strings/str_cat.h"
+#include "absl/strings/string_view.h"
+#include "absl/synchronization/mutex.h"
+#include "absl/time/time.h"
 #include "frontend/converters/time.h"
 #include "google/spanner/admin/instance/v1/spanner_instance_admin.pb.h"
 
@@ -60,6 +64,39 @@ InstancePartition::InstancePartition(const std::string& name,
       create_time_(create_time),
       update_time_(update_time) {}
 
+namespace {
+
+// FNV-1a over the length-prefixed fields. The digest has to be identical
+// across processes (absl::Hash is seeded per process), so that an etag read
+// before a restart still matches after it.
+uint64_t FnvAppend(uint64_t hash, absl::string_view field) {
+  const std::string prefixed = absl::StrCat(field.size(), ":", field);
+  for (const unsigned char c : prefixed) {
+    hash ^= c;
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
+
+}  // namespace
+
+std::string InstancePartition::EtagLocked() const {
+  uint64_t hash = 14695981039346656037ULL;
+  hash = FnvAppend(hash, name_);
+  hash = FnvAppend(hash, config_);
+  hash = FnvAppend(hash, display_name_);
+  hash = FnvAppend(hash, absl::StrCat(node_count_));
+  hash = FnvAppend(hash, absl::StrCat(processing_units_));
+  hash = FnvAppend(hash, absl::StrCat(absl::ToUnixNanos(create_time_)));
+  hash = FnvAppend(hash, absl::StrCat(absl::ToUnixNanos(update_time_)));
+  return absl::StrCat(absl::Hex(hash, absl::kZeroPad16));
+}
+
+std::string InstancePartition::Etag() const {
+  absl::ReaderMutexLock lock(mu_);
+  return EtagLocked();
+}
+
 void InstancePartition::ToProto(
     instance_api::InstancePartition* partition) const {
   absl::ReaderMutexLock lock(mu_);
@@ -73,6 +110,7 @@ void InstancePartition::ToProto(
     partition->set_processing_units(processing_units_);
   }
   partition->set_state(instance_api::InstancePartition::READY);
+  partition->set_etag(EtagLocked());
   if (auto create_time = TimestampToProto(create_time_); create_time.ok()) {
     *partition->mutable_create_time() = *create_time;
   }

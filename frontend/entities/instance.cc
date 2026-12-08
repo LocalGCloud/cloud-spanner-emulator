@@ -37,6 +37,8 @@ void Instance::ToProto(admin::instance::v1::Instance* instance) const {
   instance->set_node_count(node_count_);
   instance->set_processing_units(processing_units_);
   instance->mutable_labels()->insert(labels_.begin(), labels_.end());
+  // The emulator only has provisioned instances (no free-instance limits).
+  instance->set_instance_type(admin::instance::v1::Instance::PROVISIONED);
   // Instances are always in ready state.
   instance->set_state(admin::instance::v1::Instance::READY);
   *instance->mutable_create_time() = TimestampToProto(create_time_).value();

@@ -201,6 +201,27 @@ TEST_F(SessionApiTest, SessionsUseExistingDatabaseRoles) {
   EXPECT_EQ(status.error_code(), grpc::StatusCode::PERMISSION_DENIED);
 }
 
+TEST_F(SessionApiTest, GetSessionReturnsLabels) {
+  spanner_api::CreateSessionRequest request;
+  request.set_database(test_database_uri_);
+  (*request.mutable_session()->mutable_labels())["env"] = "dev";
+  spanner_api::Session created;
+  grpc::ClientContext create_context;
+  GOOGLESQL_ASSERT_OK(test_env()->spanner_client()->CreateSession(
+      &create_context, request, &created));
+  ASSERT_EQ(created.labels().at("env"), "dev");
+
+  spanner_api::GetSessionRequest get_request;
+  get_request.set_name(created.name());
+  spanner_api::Session fetched;
+  grpc::ClientContext get_context;
+  GOOGLESQL_ASSERT_OK(test_env()->spanner_client()->GetSession(
+      &get_context, get_request, &fetched));
+  EXPECT_EQ(fetched.name(), created.name());
+  ASSERT_EQ(fetched.labels_size(), 1);
+  EXPECT_EQ(fetched.labels().at("env"), "dev");
+}
+
 TEST_F(SessionApiTest, ListSessionsFiltersByLabels) {
   const auto create = [this](const std::string& env) -> std::string {
     spanner_api::CreateSessionRequest request;

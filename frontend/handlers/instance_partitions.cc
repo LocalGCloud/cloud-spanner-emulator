@@ -344,6 +344,12 @@ absl::Status UpdateInstancePartition(
       std::shared_ptr<InstancePartition> partition,
       ctx->env()->instance_partition_manager()->GetInstancePartition(
           request->instance_partition().name()));
+  // A supplied etag is optimistic concurrency control: it must match the
+  // current state. An empty etag overwrites blindly, as in production.
+  if (!request->instance_partition().etag().empty() &&
+      request->instance_partition().etag() != partition->Etag()) {
+    return absl::FailedPreconditionError("Instance partition etag mismatch");
+  }
   if (request->field_mask().paths().empty()) {
     return absl::InvalidArgumentError(
         "Instance partition field_mask must be provided");
@@ -488,6 +494,9 @@ absl::Status DeleteInstancePartition(
       std::shared_ptr<InstancePartition> partition,
       ctx->env()->instance_partition_manager()->GetInstancePartition(
           request->name()));
+  if (!request->etag().empty() && request->etag() != partition->Etag()) {
+    return absl::FailedPreconditionError("Instance partition etag mismatch");
+  }
 
   auto dbs_map = GetReferencingDatabases(ctx->env(), instance_uri);
   auto it = dbs_map.find(request->name());

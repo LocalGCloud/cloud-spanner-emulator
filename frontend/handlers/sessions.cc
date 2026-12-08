@@ -178,7 +178,7 @@ absl::Status GetSession(RequestContext* ctx,
                                   &database_id, &session_id));
   GOOGLESQL_ASSIGN_OR_RETURN(std::shared_ptr<Session> session,
                    ctx->env()->session_manager()->GetSession(request->name()));
-  return session->ToProto(response, /*include_labels=*/false);
+  return session->ToProto(response, /*include_labels=*/true);
 }
 REGISTER_GRPC_HANDLER(Spanner, GetSession);
 

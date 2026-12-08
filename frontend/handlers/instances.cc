@@ -138,6 +138,20 @@ absl::Status ValidateCreateInstanceFields(
     return unsupported("replica_compute_capacity",
                        "per-replica compute capacity is not emulated");
   }
+  // Free-instance metadata is only populated for free instances, which the
+  // emulator does not model, so a supplied value could never be returned.
+  if (instance.has_free_instance_metadata()) {
+    return unsupported("free_instance_metadata",
+                       "free instances are not emulated; the emulator only "
+                       "has provisioned instances");
+  }
+  // endpoint_uris is deprecated and never populated, so a value would be
+  // dropped.
+  if (instance.endpoint_uris_size() > 0) {
+    return unsupported("endpoint_uris",
+                       "deprecated and not populated; leave endpoint_uris "
+                       "unset");
+  }
   return absl::OkStatus();
 }
 

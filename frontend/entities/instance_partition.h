@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <string>
 
+#include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
 #include "google/spanner/admin/instance/v1/spanner_instance_admin.pb.h"
@@ -56,6 +57,11 @@ class InstancePartition {
   // Converts this instance partition object to its proto representation.
   void ToProto(admin::instance::v1::InstancePartition* partition) const;
 
+  // Returns the etag of the current stored state. It is a deterministic digest
+  // of every stored field (including the update time), so it is stable across
+  // reads and restarts and changes whenever an update is applied.
+  std::string Etag() const;
+
   void UpdateDisplayName(const std::string& display_name,
                          absl::Time update_time);
   void UpdateNodeCount(int32_t node_count, absl::Time update_time);
@@ -84,6 +90,8 @@ class InstancePartition {
 
   // Update time.
   absl::Time update_time_;
+
+  std::string EtagLocked() const ABSL_SHARED_LOCKS_REQUIRED(mu_);
 };
 
 }  // namespace frontend

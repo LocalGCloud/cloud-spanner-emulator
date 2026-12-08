@@ -71,6 +71,30 @@ TEST(InstancePartitionTest, Basic) {
               )pb")));
 }
 
+TEST(InstancePartitionTest, EtagIsStableAndTracksStoredState) {
+  const absl::Time created = absl::FromUnixSeconds(1700000000);
+  const std::string name =
+      "projects/test-project/instances/test-instance/instancePartitions/p";
+  InstancePartition partition(name, "emulator-config", "Display", 1, 0,
+                              created, created);
+  InstancePartition same(name, "emulator-config", "Display", 1, 0, created,
+                         created);
+  const std::string etag = partition.Etag();
+  EXPECT_FALSE(etag.empty());
+  EXPECT_EQ(etag, partition.Etag());
+  EXPECT_EQ(etag, same.Etag());  // Deterministic, not per-instance state.
+
+  instance_api::InstancePartition partition_pb;
+  partition.ToProto(&partition_pb);
+  EXPECT_EQ(partition_pb.etag(), etag);
+
+  partition.UpdateDisplayName("Renamed", created + absl::Seconds(1));
+  EXPECT_NE(partition.Etag(), etag);
+  const std::string renamed = partition.Etag();
+  partition.UpdateNodeCount(2, created + absl::Seconds(2));
+  EXPECT_NE(partition.Etag(), renamed);
+}
+
 TEST(InstancePartitionTest, ToProtoClearsExistingFields) {
   googlesql_base::SimulatedClock clock;
   InstancePartition partition(

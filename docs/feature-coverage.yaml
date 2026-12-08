@@ -163,7 +163,7 @@
         "documentation": []
       },
       "verification": "tested",
-      "notes": "GetSession returns labels, approximate_last_use_time, and the multiplexed flag. A malformed name returns INVALID_ARGUMENT; a deleted or expired session returns NOT_FOUND."
+      "notes": "GetSession returns labels (as CreateSession and ListSessions do), approximate_last_use_time, and the multiplexed flag. A malformed name returns INVALID_ARGUMENT; a deleted or expired session returns NOT_FOUND."
     },
     {
       "id": "data.sessions.list",
@@ -443,7 +443,7 @@
         "documentation": []
       },
       "verification": "tested",
-      "notes": "CreateInstance validates the instance ID, labels, config (emulator-config or a custom config), and node_count or processing_units, then completes its long-running operation immediately. Instances are persisted with --data_dir; capacity is not enforced. Fields the emulator cannot honour return INVALID_ARGUMENT instead of being dropped: autoscaling_config, edition (any value other than unspecified), instance_type FREE_INSTANCE, default_backup_schedule_type AUTOMATIC, and replica_compute_capacity. Unset values, instance_type PROVISIONED, and default_backup_schedule_type NONE match the emulator behaviour and are accepted (the emulator does not return them)."
+      "notes": "CreateInstance validates the instance ID, labels, config (emulator-config or a custom config), and node_count or processing_units, then completes its long-running operation immediately. Instances are persisted with --data_dir; capacity is not enforced. Fields the emulator cannot honour return INVALID_ARGUMENT instead of being dropped: autoscaling_config, edition (any value other than unspecified), instance_type FREE_INSTANCE, default_backup_schedule_type AUTOMATIC, replica_compute_capacity, free_instance_metadata, and endpoint_uris (deprecated and never populated). Unset values, instance_type PROVISIONED, and default_backup_schedule_type NONE match the emulator behaviour and are accepted. The returned Instance reports instance_type PROVISIONED; the emulator has no free instances."
     },
     {
       "id": "instance.get",
@@ -465,7 +465,7 @@
         "documentation": []
       },
       "verification": "tested",
-      "notes": "GetInstance returns the stored metadata (config, display name, capacity, labels, create and update times)."
+      "notes": "GetInstance returns the stored metadata (config, display name, capacity, labels, create and update times) and instance_type PROVISIONED, the only instance type the emulator has."
     },
     {
       "id": "instance.list",
@@ -681,7 +681,7 @@
         "documentation": []
       },
       "verification": "tested",
-      "notes": "UpdateDatabaseDdl applies statements in order and completes synchronously; on a failure, earlier statements stay applied (partial success) and the operation reports the error. A caller-supplied operation_id is honored, and GetDatabaseDdl returns replayable DDL, including PostgreSQL CREATE SEARCH INDEX and CREATE INDEX ... USING scann statements. Schema change requests are serialized per database and take an exclusive lock; an active transaction can cause a schema change to abort."
+      "notes": "UpdateDatabaseDdl applies statements in order and completes synchronously; on a failure, earlier statements stay applied (partial success) and the operation reports the error. A caller-supplied operation_id is honored. throughput_mode (a Spanner Migration Tool hint) is accepted and ignored: the emulator has no throughput model and stores no state for it. GetDatabaseDdl returns replayable DDL, including PostgreSQL CREATE SEARCH INDEX and CREATE INDEX ... USING scann statements. Schema change requests are serialized per database and take an exclusive lock; an active transaction can cause a schema change to abort."
     },
     {
       "id": "operations.get",
@@ -3397,7 +3397,7 @@
         "documentation": []
       },
       "verification": "tested",
-      "notes": "Instance partition create, get, list (paginated), update, delete, and ListInstancePartitionOperations work and are persisted with --data_dir; referencing_databases lists databases whose placements use the partition. CreateInstancePartition returns INVALID_ARGUMENT for autoscaling_config rather than dropping it. Update returns typed operation metadata; the operation list applies AIP-160 filters with bounded, filter-bound pagination. Delete fails with FAILED_PRECONDITION while a placement uses the partition, and partitions are deleted with their instance. Regions and capacity are metadata only (see ops.replication)."
+      "notes": "Instance partition create, get, list (paginated), update, delete, and ListInstancePartitionOperations work and are persisted with --data_dir; referencing_databases lists databases whose placements use the partition. CreateInstancePartition returns INVALID_ARGUMENT for autoscaling_config rather than dropping it. Every InstancePartition carries an etag, a deterministic digest of its stored fields that is stable across reads and restarts and changes on each update; UpdateInstancePartition and DeleteInstancePartition return FAILED_PRECONDITION for a non-empty etag that does not match, and an empty etag overwrites or deletes blindly, as in production. Update returns typed operation metadata; the operation list applies AIP-160 filters with bounded, filter-bound pagination. Delete fails with FAILED_PRECONDITION while a placement uses the partition, and partitions are deleted with their instance. Regions and capacity are metadata only (see ops.replication)."
     },
     {
       "id": "ops.replication",

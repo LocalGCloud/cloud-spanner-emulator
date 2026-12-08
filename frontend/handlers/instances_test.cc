@@ -227,6 +227,10 @@ TEST_F(InstanceApiTest, CreateInstanceRefusesUnsupportedFields) {
           [](instance_api::Instance* i) {
             i->add_replica_compute_capacity();
           });
+  refused("refuse-free-metadata", "free_instance_metadata",
+          [](instance_api::Instance* i) { i->mutable_free_instance_metadata(); });
+  refused("refuse-endpoint-uris", "endpoint_uris",
+          [](instance_api::Instance* i) { i->add_endpoint_uris("host:9010"); });
 
   // Defaults, and values that match the emulator's actual behaviour, are
   // still accepted so existing clients keep working.
@@ -257,6 +261,8 @@ TEST_F(InstanceApiTest, GetInstance) {
   GOOGLESQL_EXPECT_OK(GetInstance(test_instance_name_, &instance));
   EXPECT_TRUE(instance.has_create_time());
   EXPECT_TRUE(instance.has_update_time());
+  // The emulator only has provisioned instances.
+  EXPECT_EQ(instance.instance_type(), instance_api::Instance::PROVISIONED);
   EXPECT_THAT(instance, Partially(EqualsProto(R"pb(
                 name: 'projects/test-project/instances/test-instance'
                 config: 'projects/test-project/instanceConfigs/emulator-config'

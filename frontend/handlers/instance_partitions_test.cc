@@ -454,6 +454,78 @@ TEST_F(InstancePartitionsApiTest, UpdatesInstancePartitionDisplayName) {
   EXPECT_EQ(partition.display_name(), "Updated partition");
 }
 
+TEST_F(InstancePartitionsApiTest, EtagGuardsUpdateAndDelete) {
+  GOOGLESQL_ASSERT_OK(CreateInstancePartition("test-partition"));
+  const std::string name =
+      MakeInstancePartitionUri(test_instance_uri_, "test-partition");
+
+  // The etag is returned and is stable across reads.
+  instance_api::InstancePartition first;
+  GOOGLESQL_ASSERT_OK(GetInstancePartition("test-partition", &first));
+  ASSERT_FALSE(first.etag().empty());
+  instance_api::InstancePartition second;
+  GOOGLESQL_ASSERT_OK(GetInstancePartition("test-partition", &second));
+  EXPECT_EQ(first.etag(), second.etag());
+  instance_api::ListInstancePartitionsResponse listed;
+  GOOGLESQL_ASSERT_OK(ListInstancePartitions(0, "", &listed));
+  ASSERT_EQ(listed.instance_partitions_size(), 1);
+  EXPECT_EQ(listed.instance_partitions(0).etag(), first.etag());
+
+  const auto update = [&](const std::string& etag,
+                          const std::string& display_name) {
+    instance_api::UpdateInstancePartitionRequest request;
+    request.mutable_instance_partition()->set_name(name);
+    request.mutable_instance_partition()->set_display_name(display_name);
+    request.mutable_instance_partition()->set_etag(etag);
+    request.mutable_field_mask()->add_paths("display_name");
+    grpc::ClientContext context;
+    longrunning::Operation operation;
+    return test_env()->instance_admin_client()->UpdateInstancePartition(
+        &context, request, &operation);
+  };
+
+  // A mismatched etag is rejected and nothing changes.
+  EXPECT_THAT(update("stale-etag", "rejected"),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       testing::HasSubstr("etag mismatch")));
+  instance_api::InstancePartition unchanged;
+  GOOGLESQL_ASSERT_OK(GetInstancePartition("test-partition", &unchanged));
+  EXPECT_EQ(unchanged.display_name(), "test-partition-display");
+  EXPECT_EQ(unchanged.etag(), first.etag());
+
+  // The current etag is accepted, and the etag then changes.
+  GOOGLESQL_ASSERT_OK(update(first.etag(), "accepted"));
+  instance_api::InstancePartition updated;
+  GOOGLESQL_ASSERT_OK(GetInstancePartition("test-partition", &updated));
+  EXPECT_EQ(updated.display_name(), "accepted");
+  EXPECT_NE(updated.etag(), first.etag());
+
+  // The old etag is now stale; an empty etag overwrites blindly.
+  EXPECT_THAT(update(first.etag(), "stale-again"),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  GOOGLESQL_ASSERT_OK(update("", "blind"));
+
+  // Delete honours the etag the same way.
+  instance_api::InstancePartition current;
+  GOOGLESQL_ASSERT_OK(GetInstancePartition("test-partition", &current));
+  instance_api::DeleteInstancePartitionRequest delete_request;
+  delete_request.set_name(name);
+  delete_request.set_etag(updated.etag());
+  protobuf::Empty empty;
+  grpc::ClientContext stale_delete_context;
+  EXPECT_THAT(test_env()->instance_admin_client()->DeleteInstancePartition(
+                  &stale_delete_context, delete_request, &empty),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       testing::HasSubstr("etag mismatch")));
+  GOOGLESQL_EXPECT_OK(GetInstancePartition("test-partition", &current));
+  delete_request.set_etag(current.etag());
+  grpc::ClientContext delete_context;
+  GOOGLESQL_EXPECT_OK(test_env()->instance_admin_client()->DeleteInstancePartition(
+      &delete_context, delete_request, &empty));
+  EXPECT_THAT(GetInstancePartition("test-partition", &current),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
 TEST_F(InstancePartitionsApiTest,
        UpdateValidatesEveryFieldBeforeMutation) {
   GOOGLESQL_ASSERT_OK(CreateInstancePartition("test-partition"));

@@ -131,10 +131,19 @@ chopping) have been resolved and covered by regression tests.
   no capacity. `CreateInstance` and `CreateInstancePartition` return
   `INVALID_ARGUMENT` for `autoscaling_config`, and `CreateInstance` for any
   `edition`, `instance_type` `FREE_INSTANCE`,
-  `default_backup_schedule_type` `AUTOMATIC` and `replica_compute_capacity`,
-  rather than accepting and dropping them. Unset values are accepted, as are
-  `instance_type` `PROVISIONED` and `default_backup_schedule_type` `NONE`;
-  `GetInstance` does not echo them.
+  `default_backup_schedule_type` `AUTOMATIC`, `replica_compute_capacity`,
+  `free_instance_metadata` and `endpoint_uris`, rather than accepting and
+  dropping them. Unset values are accepted, as are `instance_type`
+  `PROVISIONED` and `default_backup_schedule_type` `NONE`. Instances always
+  report `instance_type` `PROVISIONED`, since the emulator has no free
+  instances.
+- `InstancePartition` returns an `etag` (a digest of its stored fields), and
+  `UpdateInstancePartition` and `DeleteInstancePartition` return
+  `FAILED_PRECONDITION` when a supplied etag no longer matches; an empty etag
+  is not checked.
+- `UpdateDatabaseDdl` accepts `throughput_mode` (a Spanner Migration Tool hint
+  for faster schema changes) and ignores it; the emulator has no throughput
+  model and the field has no effect.
 - Local schema limits and the 100-databases-per-instance quota are enforced
   (`--override_max_databases_per_instance` raises the latter). Commit and
   BatchWrite reject more than 80,000 distinct explicit write cells; index,
