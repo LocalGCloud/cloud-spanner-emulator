@@ -621,6 +621,25 @@ absl::StatusOr<CaseInsensitiveStringSet> PendingCommitTimestampColumnsInInsert(
   return pending_ts_columns;
 }
 
+absl::StatusOr<std::string> GetTargetColumnName(
+    const googlesql::ResolvedUpdateItem& update_item) {
+  const googlesql::ResolvedExpr* target = update_item.target();
+  while (target != nullptr) {
+    if (target->Is<googlesql::ResolvedColumnRef>()) {
+      return target->GetAs<googlesql::ResolvedColumnRef>()->column().name();
+    }
+    if (target->Is<googlesql::ResolvedGetProtoField>()) {
+      target = target->GetAs<googlesql::ResolvedGetProtoField>()->expr();
+    } else if (target->Is<googlesql::ResolvedGetJsonField>()) {
+      target = target->GetAs<googlesql::ResolvedGetJsonField>()->expr();
+    } else {
+      break;
+    }
+  }
+  GOOGLESQL_RET_CHECK_FAIL() << "Expected base column ref in DML target path: "
+                   << (target != nullptr ? target->node_kind_string() : "null");
+}
+
 absl::StatusOr<CaseInsensitiveStringSet> PendingCommitTimestampColumnsInUpdate(
     const googlesql::Table* table,
     const std::vector<std::unique_ptr<const googlesql::ResolvedUpdateItem>>&
@@ -645,21 +664,22 @@ absl::StatusOr<CaseInsensitiveStringSet> PendingCommitTimestampColumnsInUpdate(
   CaseInsensitiveStringSet pending_ts_columns;
   bool apply_on_update = false;
   for (const auto& update_item : update_item_list) {
-    if (!update_item->set_value() ||
-        !update_item->target()->Is<googlesql::ResolvedColumnRef>()) {
+    if (update_item->set_value() == nullptr &&
+        update_item->update_item_element_list().empty()) {
       continue;
     }
-    const auto& dml_value = update_item->set_value();
-    std::string column_name = update_item->target()
-                                  ->GetAs<googlesql::ResolvedColumnRef>()
-                                  ->column()
-                                  .name();
+    GOOGLESQL_ASSIGN_OR_RETURN(std::string column_name,
+                     GetTargetColumnName(*update_item));
     columns_with_values.insert(column_name);
 
-    if (IsPendingCommitTimestamp(*dml_value) ||
-        (default_pct_cols.contains(column_name) &&
-         IsDefaultValue(*dml_value))) {
-      pending_ts_columns.insert(column_name);
+    if (update_item->set_value() != nullptr &&
+        update_item->target()->Is<googlesql::ResolvedColumnRef>()) {
+      const auto& dml_value = update_item->set_value();
+      if (IsPendingCommitTimestamp(*dml_value) ||
+          (default_pct_cols.contains(column_name) &&
+           IsDefaultValue(*dml_value))) {
+        pending_ts_columns.insert(column_name);
+      }
     }
     if (!apply_on_update && !IsKeyColumn(table, column_name)) {
       apply_on_update = true;
@@ -683,15 +703,12 @@ absl::StatusOr<CaseInsensitiveStringSet> ColumnsInUpdate(
         update_item_list) {
   CaseInsensitiveStringSet columns;
   for (const auto& update_item : update_item_list) {
-    std::vector<const googlesql::ResolvedNode*> column_refs;
-    update_item->target()->GetDescendantsWithKinds(
-        {googlesql::RESOLVED_COLUMN_REF}, &column_refs);
-    GOOGLESQL_RET_CHECK_EQ(column_refs.size(), 1);
-    std::string column_name = column_refs[0]
-                                  ->GetAs<googlesql::ResolvedColumnRef>()
-                                  ->column()
-                                  .name();
-    columns.insert(std::move(column_name));
+    if (update_item->set_value() != nullptr ||
+        !update_item->update_item_element_list().empty()) {
+      GOOGLESQL_ASSIGN_OR_RETURN(std::string column_name,
+                       GetTargetColumnName(*update_item));
+      columns.insert(std::move(column_name));
+    }
   }
   return columns;
 }
@@ -1391,7 +1408,7 @@ absl::StatusOr<std::string> QueryEngine::GetDmlTargetTable(
   GOOGLESQL_ASSIGN_OR_RETURN(
       auto analyzer_output,
       Analyze(normalized_query.sql, &catalog, analyzer_options, type_factory_));
-  GOOGLESQL_ASSIGN_OR_RETURN(auto params,
+  GOOGLESQL_ASSIGN_OR_RETURN([[maybe_unused]] auto params,
                    ExtractParameters(normalized_query, analyzer_output.get()));
   GOOGLESQL_ASSIGN_OR_RETURN(auto statement,
                    ExtractValidatedResolvedStatementAndOptions(
@@ -1632,8 +1649,9 @@ absl::StatusOr<QueryResult> QueryEngine::ExecuteSql(
       context.schema, &function_catalog_, type_factory_, analyzer_options,
       view_context.reader, &view_evaluator,
       normalized_query.change_stream_internal_lookup,
-      normalized_query.secure_context, &select_for_update, stats_collector_,
-      context.access);
+      normalized_query.secure_context, &queue_query_manager_,
+      normalized_query.queue_receive_metadata, &select_for_update,
+      stats_collector_, context.access);
 
   std::unique_ptr<const googlesql::AnalyzerOutput> analyzer_output;
   if (context.schema->dialect() == database_api::DatabaseDialect::POSTGRESQL &&
@@ -1654,7 +1672,8 @@ absl::StatusOr<QueryResult> QueryEngine::ExecuteSql(
           context.schema, &function_catalog_, type_factory_, analyzer_options,
           view_context.reader, &view_evaluator,
           normalized_query.change_stream_internal_lookup,
-          normalized_query.secure_context, &select_for_update,
+          normalized_query.secure_context, &queue_query_manager_,
+          normalized_query.queue_receive_metadata, &select_for_update,
           stats_collector_, context.access);
       GOOGLESQL_ASSIGN_OR_RETURN(analyzer_output,
                        Analyze(normalized_query.sql, catalog.get(),
@@ -1718,10 +1737,12 @@ absl::StatusOr<QueryResult> QueryEngine::ExecuteSql(
   absl::Time execution_start_time = absl::Now();
   absl::Duration execution_start_cpu_time = ThreadCpuTime();
   if (!IsDMLStmt(analyzer_output->resolved_statement()->node_kind())) {
-    if (const QueryableQueueReceiveTvf* queue_receive_tvf =
-            FindQueueReceiveTvf(resolved_statement.get());
-        queue_receive_tvf != nullptr) {
-      queue_receive_tvf->set_metadata(normalized_query.queue_receive_metadata);
+    // Queue receive queries are only served via ExecuteStreamingSql, which
+    // supplies the metadata used for long-running polling. If a queue receive
+    // query reaches here without it, it is from an incorrect API.
+    if (FindQueueReceiveTvf(resolved_statement.get()) != nullptr &&
+        normalized_query.queue_receive_metadata == nullptr) {
+      return error::QueueReceiveQueriesMustBeStreaming();
     }
     std::unique_ptr<const googlesql::ResolvedStatement> profiled_statement;
     if (query_mode == v1::ExecuteSqlRequest::PROFILE) {

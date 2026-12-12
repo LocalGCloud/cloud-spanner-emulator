@@ -93,6 +93,18 @@ class DatabaseOptions::Builder {
     return *this;
   }
 
+  Builder& set_default_transaction_isolation(
+      std::optional<std::string> default_transaction_isolation) {
+    instance_->default_transaction_isolation_ = default_transaction_isolation;
+    return *this;
+  }
+
+  Builder& set_default_read_lock_mode(
+      std::optional<std::string> default_read_lock_mode) {
+    instance_->default_read_lock_mode_ = default_read_lock_mode;
+    return *this;
+  }
+
  private:
   std::unique_ptr<DatabaseOptions> instance_;
 };
@@ -144,6 +156,18 @@ class DatabaseOptions::Editor {
 
   Editor& set_score_version(std::optional<int64_t> score_version) {
     instance_->score_version_ = score_version;
+    return *this;
+  }
+
+  Editor& set_default_transaction_isolation(
+      std::optional<std::string> default_transaction_isolation) {
+    instance_->default_transaction_isolation_ = default_transaction_isolation;
+    return *this;
+  }
+
+  Editor& set_default_read_lock_mode(
+      std::optional<std::string> default_read_lock_mode) {
+    instance_->default_read_lock_mode_ = default_read_lock_mode;
     return *this;
   }
 

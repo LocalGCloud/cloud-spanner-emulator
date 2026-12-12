@@ -209,12 +209,21 @@ class QueryEngine {
     stats_collector_ = stats_collector;
   }
 
+  // Returns the queue message lease tracker shared by all queries and
+  // transactions of this database.
+  QueueQueryManager* queue_query_manager() const {
+    return &queue_query_manager_;
+  }
+
  private:
   static std::string GetTimeZone(const Schema* schema);
 
   googlesql::TypeFactory* type_factory_;
   FunctionCatalog function_catalog_;
   const SystemStatsCollector* stats_collector_ = nullptr;
+  // Tracks message leases across RECEIVE_/RENEWLEASE_ TVF executions and
+  // releases them when messages are acknowledged or deleted.
+  mutable QueueQueryManager queue_query_manager_;
 };
 
 }  // namespace backend

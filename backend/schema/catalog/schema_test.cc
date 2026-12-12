@@ -2201,6 +2201,26 @@ TEST_F(SchemaTest, PostgreSQLPrintDDLStatementsTestForeignKeyOnDeleteAction) {
 ))")));
 }
 
+TEST_F(SchemaTest, PrintDDLStatementsTestForeignKeyOnDeleteSetNullAction) {
+  std::unique_ptr<const Schema> schema =
+      test::CreateSchemaWithForeignKeyOnDeleteSetNull(type_factory_.get());
+  absl::StatusOr<std::vector<std::string>> statements =
+      PrintDDLStatements(schema.get());
+
+  EXPECT_THAT(statements,
+              IsOkAndHolds(ElementsAre(R"(CREATE TABLE referenced_table (
+  k1 INT64 NOT NULL,
+  c1 STRING(20),
+  c2 STRING(20),
+) PRIMARY KEY(k1))",
+                                       R"(CREATE TABLE referencing_table (
+  k1 INT64 NOT NULL,
+  c1 INT64,
+  c2 STRING(20),
+  CONSTRAINT C1 FOREIGN KEY(c1) REFERENCES referenced_table(k1) ON DELETE SET NULL,
+) PRIMARY KEY(k1))")));
+}
+
 TEST_F(SchemaTest, TestForeignKeyDebugString) {
   std::unique_ptr<const Schema> schema =
       test::CreateSchemaWithForeignKey(type_factory_.get());
@@ -2732,6 +2752,7 @@ TEST_F(SchemaTest,
   absl::StatusOr<std::vector<std::string>> statements =
       PrintDDLStatements(schema.get());
 
+  // Options are printed in a canonical order, not in the order they were set.
   EXPECT_THAT(
       statements,
       IsOkAndHolds(ElementsAre(
@@ -2741,7 +2762,7 @@ TEST_F(SchemaTest,
   col3 STRING(MAX),
 ) PRIMARY KEY(col1))",
           R"(CREATE CHANGE STREAM cs_T_new_row_36h FOR T OPTIONS ( value_capture_type = 'NEW_ROW', retention_period = '36h' ))",
-          R"(CREATE CHANGE STREAM cs_T_36h_new_row FOR T OPTIONS ( retention_period = '36h', value_capture_type = 'NEW_ROW' ))")));
+          R"(CREATE CHANGE STREAM cs_T_36h_new_row FOR T OPTIONS ( value_capture_type = 'NEW_ROW', retention_period = '36h' ))")));
 }
 
 TEST_F(SchemaTest,

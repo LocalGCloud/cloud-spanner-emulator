@@ -666,7 +666,7 @@ void PGCatalog::FillPGAttributeTable() {
       });
     }
     for (const Index* index : table->indexes()) {
-      if (index->is_search_index() ||
+      if (index->is_search_index() || index->is_vector_index() ||
           !CanSeeIndex(table, index, /*table_delete_suffices=*/false)) {
         continue;
       }
@@ -1041,7 +1041,7 @@ void PGCatalog::FillPGClassTable() {
 
     // Add indexes.
     for (const Index* index : table->indexes()) {
-      if (index->is_search_index() ||
+      if (index->is_search_index() || index->is_vector_index() ||
           !CanSeeIndex(table, index, /*table_delete_suffices=*/true)) {
         continue;
       }
@@ -1582,6 +1582,9 @@ void PGCatalog::FillPGConstraintTable() {
         case ForeignKey::Action::kCascade:
           on_delete_action = "c";
           break;
+        case ForeignKey::Action::kSetNull:
+          on_delete_action = "n";
+          break;
         default:
           on_delete_action = " ";
       }
@@ -1737,7 +1740,7 @@ void PGCatalog::FillPGIndexTable() {
       column_name_to_index[table->columns()[i]->Name()] = i + 1;
     }
     for (const Index* index : table->indexes()) {
-      if (index->is_search_index() ||
+      if (index->is_search_index() || index->is_vector_index() ||
           !CanSeeIndex(table, index, /*table_delete_suffices=*/true)) {
         continue;
       }
@@ -1867,7 +1870,7 @@ void PGCatalog::FillPGIndexesTable() {
         GetSchemaAndNameForPGCatalog(table->Name());
     // Add normal indexes.
     for (const Index* index : table->indexes()) {
-      if (index->is_search_index() ||
+      if (index->is_search_index() || index->is_vector_index() ||
           !CanSeeIndex(table, index, /*table_delete_suffices=*/true)) {
         continue;
       }

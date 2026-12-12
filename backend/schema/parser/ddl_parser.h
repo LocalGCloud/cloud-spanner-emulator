@@ -67,6 +67,9 @@ extern const char kDefaultTimeZoneOptionName[];
 extern const char kColumnarPolicyOptionName[];
 extern const char kFulltextDictionaryTableOptionName[];
 extern const char kScoreVersionOptionName[];
+extern const char kDefaultTransactionIsolationOptionName[];
+extern const char kInternalDefaultIsolationLevelOptionName[];
+extern const char kDefaultReadLockModeOptionName[];
 
 extern const char kLocalityGroupOptionName[];
 extern const char kLocalityGroupStorageOptionName[];
@@ -82,6 +85,14 @@ extern const char kPlacementInstancePartitionOptionName[];
 extern const char kPlacementReadLeaseRegionsOptionName[];
 
 extern const char kCassandraTypeOptionName[];
+
+extern const char kVectorIndexTreeDepth[];
+extern const char kVectorIndexNumberOfLeaves[];
+extern const char kVectorIndexNumberOfBranches[];
+extern const char kVectorIndexDistanceType[];
+extern const char kVectorIndexLeafScatterFactor[];
+extern const char kVectorIndexMinBranchSplits[];
+extern const char kVectorIndexMinLeafSplits[];
 
 absl::Status ParseDDLStatement(absl::string_view ddl, DDLStatement* statement);
 

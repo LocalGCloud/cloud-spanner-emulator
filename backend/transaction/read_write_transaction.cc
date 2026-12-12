@@ -53,6 +53,7 @@
 #include "backend/datamodel/key_range.h"
 #include "backend/datamodel/value.h"
 #include "backend/locking/manager.h"
+#include "backend/query/queue/queue_query_manager.h"
 #include "backend/schema/catalog/column.h"
 #include "backend/schema/catalog/foreign_key.h"
 #include "backend/schema/catalog/schema.h"
@@ -265,7 +266,8 @@ absl::StatusOr<bool> IsMutationInvolvingForeignKeyAction(
     return error::TableNotFound(mutation_op.table);
   }
   for (const ForeignKey* foreign_key : table->referencing_foreign_keys()) {
-    if (foreign_key->on_delete_action() == ForeignKey::Action::kCascade) {
+    if (foreign_key->on_delete_action() == ForeignKey::Action::kCascade ||
+        foreign_key->on_delete_action() == ForeignKey::Action::kSetNull) {
       return true;
     }
   }
@@ -278,7 +280,8 @@ ReadWriteTransaction::ReadWriteTransaction(
     TransactionID transaction_id, Clock* clock, Storage* storage,
     LockManager* lock_manager, const VersionedCatalog* const versioned_catalog,
     ActionManager* action_manager,
-    const std::atomic<bool>* restore_required)
+    const std::atomic<bool>* restore_required,
+    QueueQueryManager* queue_query_manager)
     : options_(options),
       retry_state_(MakeRetryState(retry_state, clock)),
       id_(transaction_id),
@@ -297,6 +300,7 @@ ReadWriteTransaction::ReadWriteTransaction(
           std::make_unique<TransactionReadOnlyStore>(transaction_store_.get()),
           std::make_unique<TransactionEffectsBuffer>(&write_ops_queue_),
           clock)),
+      queue_query_manager_(queue_query_manager),
       schema_(versioned_catalog_->GetLatestSchema()),
       transaction_tag_(options_.transaction_tag) {}
 
@@ -649,7 +653,7 @@ absl::Status ReadWriteTransaction::Write(const Mutation& mutation) {
 
     for (const MutationOp& mutation_op : mutation.ops()) {
       GOOGLESQL_ASSIGN_OR_RETURN(
-          bool has_delete_cascade_foreign_key,
+          bool has_fk_delete_action,
           IsMutationInvolvingForeignKeyAction(mutation_op, schema_));
       if (mutation_op.type == MutationOpType::kDelete ||
           mutation_op.type == MutationOpType::kAck) {
@@ -659,7 +663,7 @@ absl::Status ReadWriteTransaction::Write(const Mutation& mutation) {
             ResolveDeleteMutationOp(mutation_op, schema_, clock_->Now()));
         const std::string& table_name = resolved_mutation_op.table->Name();
 
-        if (has_delete_cascade_foreign_key) {
+        if (has_fk_delete_action) {
           GOOGLESQL_RETURN_IF_ERROR(fk_restrictions.ValidateReferencedDeleteMods(
               table_name, resolved_mutation_op.key_ranges));
         }
@@ -728,7 +732,7 @@ absl::Status ReadWriteTransaction::Write(const Mutation& mutation) {
                   resolved_mutation_op.origin_is_dml, transaction_store_.get(),
                   mutation_op.fallback_default_values));
 
-          if (has_delete_cascade_foreign_key) {
+          if (has_fk_delete_action) {
             GOOGLESQL_RETURN_IF_ERROR(fk_restrictions.ValidateReferencedMods(
                 write_ops, table_name, schema_));
           }
@@ -811,6 +815,9 @@ absl::Status ReadWriteTransaction::Commit() {
       return flush_status;
     }
 
+    // Messages removed from a queue by this transaction are no longer leased.
+    ReleaseLeasesOfDeletedQueueMessages();
+
     // Mark the transaction as committed.
     state_ = State::kCommitted;
 
@@ -819,6 +826,20 @@ absl::Status ReadWriteTransaction::Commit() {
 
     return absl::OkStatus();
   });
+}
+
+void ReadWriteTransaction::ReleaseLeasesOfDeletedQueueMessages() {
+  if (queue_query_manager_ == nullptr) {
+    return;
+  }
+  for (const WriteOp& write_op : transaction_store_->GetBufferedOps()) {
+    const DeleteOp* delete_op = std::get_if<DeleteOp>(&write_op);
+    if (delete_op == nullptr || delete_op->table->owner_queue() == nullptr) {
+      continue;
+    }
+    queue_query_manager_->ReleaseLease(delete_op->table->owner_queue()->Name(),
+                                       delete_op->key);
+  }
 }
 
 absl::Status ReadWriteTransaction::Rollback() {

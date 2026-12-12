@@ -29,7 +29,7 @@ namespace test {
 // `path` must not have "/" at the beginning.
 std::string GetTestFileDir(const std::string& path);
 
-// Returns the runfiles path for a directory in this repository.
+// Returns the runfiles directory for the given source-root relative directory.
 std::string GetRunfilesDir(const std::string& dir);
 
 }  // namespace test

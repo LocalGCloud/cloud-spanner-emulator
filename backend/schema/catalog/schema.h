@@ -135,7 +135,6 @@ class Schema {
   // Dumps the search index to ddl::CreateSearchIndex.
   void DumpSearchIndex(const Index* index,
                        ddl::CreateSearchIndex& create_search_index) const;
-
   // Dumps the vector index to ddl::CreateVectorIndex.
   void DumpVectorIndex(const Index* index,
                        ddl::CreateVectorIndex& create_vector_index) const;

@@ -209,6 +209,8 @@ Catalog::Catalog(
     std::optional<std::string> change_stream_internal_lookup,
     const absl::flat_hash_map<std::string, google::protobuf::Value>&
         secure_context,
+    QueueQueryManager* queue_query_manager,
+    QueueReceiveMetadata* queue_receive_metadata,
     const bool* select_for_update,
     const SystemStatsCollector* stats_collector, const AccessPolicy* access)
     : schema_(schema),
@@ -391,16 +393,18 @@ Catalog::Catalog(
       schema->dialect() == database_api::DatabaseDialect::POSTGRESQL;
   for (const Queue* queue : schema->queues()) {
     absl::StatusOr<std::unique_ptr<QueryableQueueReceiveTvf>> receive_tvf =
-        QueryableQueueReceiveTvf::Create(queue, this, type_factory,
-                                         is_pg_queue_dialect);
+        QueryableQueueReceiveTvf::Create(
+            queue, this, type_factory, is_pg_queue_dialect,
+            /*tvf_name_path=*/{}, queue_query_manager, queue_receive_metadata);
     if (!receive_tvf.ok()) {
       ABSL_LOG(FATAL) << "Failed to create RECEIVE_ TVF: " << receive_tvf.status();
     }
     tvfs_[(*receive_tvf)->FullName()] = std::move(*receive_tvf);
 
     absl::StatusOr<std::unique_ptr<QueryableQueueRenewLeaseTvf>> renew_tvf =
-        QueryableQueueRenewLeaseTvf::Create(queue, type_factory,
-                                            is_pg_queue_dialect);
+        QueryableQueueRenewLeaseTvf::Create(
+            queue, type_factory, is_pg_queue_dialect,
+            /*tvf_name_path=*/{}, queue_query_manager);
     if (!renew_tvf.ok()) {
       ABSL_LOG(FATAL) << "Failed to create RENEWLEASE_ TVF: " << renew_tvf.status();
     }
@@ -421,7 +425,8 @@ Catalog::Catalog(
       absl::StatusOr<std::unique_ptr<QueryableQueueReceiveTvf>> placement_tvf =
           QueryableQueueReceiveTvf::Create(
               queue, this, type_factory, is_pg_queue_dialect,
-              std::vector<std::string>{placement_tvf_name});
+              std::vector<std::string>{placement_tvf_name}, queue_query_manager,
+              queue_receive_metadata);
       if (!placement_tvf.ok()) {
         ABSL_LOG(FATAL) << "Failed to create per-placement RECEIVE_ TVF: "
                    << placement_tvf.status();

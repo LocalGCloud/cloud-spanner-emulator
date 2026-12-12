@@ -48,8 +48,7 @@ ENV EXTRA_BAZEL_ARGS="--tool_java_runtime_version=local_jdk"
 # Install google-cloud-sdk to get gcloud.
 RUN curl https://sdk.cloud.google.com > install.sh                          && \
     bash install.sh --disable-prompts                                       && \
-    ln -s /root/google-cloud-sdk/bin/gcloud /usr/bin/gcloud                 && \
-    ln -s /root/google-cloud-sdk/bin/gsutil /usr/bin/gsutil
+    ln -s /root/google-cloud-sdk/bin/gcloud /usr/bin/gcloud
 
 ENV GCLOUD_DIR="/usr/bin"
 

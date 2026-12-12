@@ -91,6 +91,34 @@ Transaction::Type TypeFromTransactionOptions(
   }
 }
 
+// GetEffectiveTransactionIsolationLevel returns the isolation level for
+// the transaction. It uses the defaults set in the DB schema option only if no
+// isolation level is set in the transaction request.
+spanner_api::TransactionOptions::IsolationLevel
+GetEffectiveTransactionIsolationLevel(
+    const std::variant<std::unique_ptr<backend::ReadWriteTransaction>,
+                       std::unique_ptr<backend::ReadOnlyTransaction>>& txn,
+    spanner_api::TransactionOptions::IsolationLevel isolation_level) {
+  if (!std::holds_alternative<std::unique_ptr<backend::ReadWriteTransaction>>(
+          txn)) {
+    return isolation_level;
+  }
+  if (isolation_level !=
+      spanner_api::TransactionOptions::ISOLATION_LEVEL_UNSPECIFIED) {
+    return isolation_level;
+  }
+
+  const backend::Schema* schema =
+      std::get<std::unique_ptr<backend::ReadWriteTransaction>>(txn)->schema();
+  if (schema->options() != nullptr &&
+      schema->options()->default_transaction_isolation().has_value() &&
+      schema->options()->default_transaction_isolation().value() ==
+          kIsolationLevelRepeatableRead) {
+    return spanner_api::TransactionOptions::REPEATABLE_READ;
+  }
+  return spanner_api::TransactionOptions::SERIALIZABLE;
+}
+
 bool HasPayload(const absl::Status& status, const std::string& url) {
   return status.GetPayload(url).has_value();
 }
@@ -292,7 +320,9 @@ Transaction::Transaction(
       type_(TypeFromTransactionOptions(options)),
       options_(options),
       creator_role_(creator_role),
-      create_time_(absl::Now()) {
+      create_time_(absl::Now()),
+      isolation_level_(GetEffectiveTransactionIsolationLevel(
+          transaction_, options.isolation_level())) {
   if (type_ == kReadWrite && stats_collector() != nullptr) {
     retry_ = read_write()->retry_state().abort_retry_count > 0;
     // Lock statistics sample only the lock requests of user transactions.

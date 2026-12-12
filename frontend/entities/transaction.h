@@ -208,6 +208,11 @@ class Transaction {
   // transaction.
   absl::StatusOr<int64_t> GetMutationCount() const;
 
+  // Returns the isolation level of the transaction.
+  spanner_api::TransactionOptions::IsolationLevel GetIsolationLevel() const {
+    return isolation_level_;
+  }
+
   bool IsClosed() const ABSL_LOCKS_EXCLUDED(mu_);
 
   // Returns true if the current transaction has already been committed.
@@ -379,6 +384,9 @@ class Transaction {
   // transaction, so no other SQL statement may run after it.
   std::optional<std::string> placement_sole_statement_table_
       ABSL_GUARDED_BY(mu_);
+
+  // Isolation level of the transaction.
+  spanner_api::TransactionOptions::IsolationLevel isolation_level_;
 };
 
 // Return true if the given transaction selector requires the transaction to be

@@ -47,6 +47,22 @@ namespace {
 // The longest commit delay that a commit request can ask for.
 constexpr absl::Duration kMaxCommitDelay = absl::Milliseconds(500);
 
+// If the transaction isolation level is REPEATABLE_READ, sets the
+// snapshot_timestamp field in the CommitResponse. The snapshot timestamp is
+// set to 1us before the commit timestamp to reflect that reads in repeatable
+// read transactions occur at a snapshot before commit.
+absl::Status MaybeSetSnapshotTimestamp(absl::Time commit_timestamp,
+                                       const Transaction& txn,
+                                       spanner_api::CommitResponse* response) {
+  if (txn.GetIsolationLevel() ==
+      spanner_api::TransactionOptions::REPEATABLE_READ) {
+    absl::Time snapshot_timestamp = commit_timestamp - absl::Microseconds(1);
+    GOOGLESQL_ASSIGN_OR_RETURN(*response->mutable_snapshot_timestamp(),
+                     TimestampToProto(snapshot_timestamp));
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 // Begins a new transaction.
@@ -155,6 +171,8 @@ absl::Status Commit(RequestContext* ctx,
         GOOGLESQL_ASSIGN_OR_RETURN(int64_t mutation_count, txn->GetMutationCount());
         response->mutable_commit_stats()->set_mutation_count(mutation_count);
       }
+      GOOGLESQL_RETURN_IF_ERROR(
+          MaybeSetSnapshotTimestamp(commit_timestamp, *txn, response));
       return absl::OkStatus();
     };
 

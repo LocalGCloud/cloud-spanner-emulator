@@ -289,12 +289,20 @@ RUN --mount=type=cache,id=${BAZEL_CACHE_NAMESPACE}-disk,target=/bazel-disk-cache
 FROM scratch AS cache-archives
 COPY --from=cache-export /cache-archives/ /
 
+# Stage architecture-specific C++ runtime libraries (dereferencing symlinks with
+# cp -L) for the release image.
+RUN MULTIARCH=$(dpkg-architecture -qDEB_HOST_MULTIARCH) && \
+    mkdir -p "/tmp/runtime-libs/${MULTIARCH}" && \
+    cp -L "/usr/lib/${MULTIARCH}/libstdc++.so.6" \
+          "/usr/lib/${MULTIARCH}/libgcc_s.so.1" \
+          "/tmp/runtime-libs/${MULTIARCH}/"
+
 ################################################################################
 #                                   RELEASE                                    #
 ################################################################################
 
 # Now build the release image from the build image.
-FROM gcr.io/distroless/cc-debian12
+FROM gcr.io/distroless/base-nossl-debian13
 
 ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/LocalGCloud/cloud-spanner-emulator" \
@@ -304,10 +312,12 @@ LABEL org.opencontainers.image.source="https://github.com/LocalGCloud/cloud-span
 COPY --from=build /build/output/emulator_main .
 COPY --from=build /build/output/gateway_main .
 
-# Copy the libstdc++.so.6 shared library. We use wildcards to execute a conditional
-# copy depending on the target architecture.
-COPY --from=build /usr/lib/x86_64-linux-gnu*/libstdc++.so.6 /usr/lib/x86_64-linux-gnu
-COPY --from=build /usr/lib/aarch64-linux-gnu*/libstdc++.so.6 /usr/lib/aarch64-linux-gnu
+# Copy C++ runtime libraries (libstdc++ and libgcc_s) omitted in base-nossl.
+COPY --from=build /tmp/runtime-libs/ /usr/lib/
+
+# Copy full zoneinfo database (including legacy aliases such as US/Pacific,
+# PST8PDT, Asia/Calcutta, and GMT) omitted from Debian 13 distroless tzdata.
+COPY --from=build /usr/share/zoneinfo /usr/share/zoneinfo
 
 # Copy licenses
 COPY --from=build /build/output/licenses.txt.gz .
