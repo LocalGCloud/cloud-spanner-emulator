@@ -405,7 +405,7 @@ jobs:
         shell: bash
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
-          BAZEL_VERSION: 7.6.1
+          BAZEL_VERSION: 9.3.2
           BAZEL_DARWIN_ARM64_SHA256: 45cca81a839d7495258b19ee8371c7b891f350586ef37b9940f7b531eb654cc8
         run: |
           set -euo pipefail

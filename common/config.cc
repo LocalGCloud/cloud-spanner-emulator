@@ -44,6 +44,12 @@ ABSL_FLAG(bool, disable_query_null_filtered_index_check, false,
           "to disable this check per query, instead of disabling this check "
           "for all the queries at once.");
 
+ABSL_FLAG(bool, disable_query_key_filter_pushdown, false,
+          "If true, a query scan reads every row of a table and leaves all "
+          "filtering to the query evaluator, instead of narrowing the read to "
+          "the primary keys its equality and IN filters allow. Intended for "
+          "comparing query results against a whole-table read.");
+
 ABSL_FLAG(std::string, data_dir, "",
           "Directory path for persistent data storage. When empty (default), "
           "the emulator uses in-memory storage. When set, the emulator uses "
@@ -122,6 +128,10 @@ bool fault_injection_enabled() {
 
 bool disable_query_null_filtered_index_check() {
   return absl::GetFlag(FLAGS_disable_query_null_filtered_index_check);
+}
+
+bool disable_query_key_filter_pushdown() {
+  return absl::GetFlag(FLAGS_disable_query_key_filter_pushdown);
 }
 
 bool spanner_sys_expose_open_interval() {

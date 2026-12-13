@@ -18,28 +18,35 @@
 
 #include <map>
 #include <memory>
+#include <numeric>
 #include <string>
+#include <utility>
 #include <vector>
 
-#include "gmock/gmock.h"
-#include "gtest/gtest.h"
-#include "googlesql/base/testing/status_matchers.h"
+#include "googlesql/public/catalog.h"
 #include "googlesql/public/evaluator_table_iterator.h"
 #include "googlesql/public/types/type_factory.h"
 #include "googlesql/public/value.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "googlesql/base/testing/status_matchers.h"
 #include "absl/log/check.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "backend/query/info_schema_columns_metadata_values.h"
 #include "backend/query/spanner_sys_catalog.h"
 #include "backend/schema/catalog/access_policy.h"
+#include "backend/schema/catalog/schema.h"
 #include "tests/common/schema_constructor.h"
 
 namespace google::spanner::emulator::backend {
 
 namespace {
 
+using ::googlesql::values::String;
+using ::googlesql_base::testing::IsOkAndHolds;
 using ::testing::Contains;
 using ::testing::Each;
 using ::testing::ElementsAre;
@@ -121,6 +128,39 @@ std::vector<Row> ReadColumns(InformationSchemaCatalog& catalog,
   return rows;
 }
 
+absl::StatusOr<std::vector<std::vector<googlesql::Value>>>
+ReadDatabaseOptionsRows(const Schema& schema, const std::string& catalog_name,
+                        const std::string& table_name) {
+  SpannerSysCatalog spanner_sys_catalog;
+  InformationSchemaCatalog catalog(catalog_name, &schema, &spanner_sys_catalog);
+  const googlesql::Table* table = nullptr;
+  absl::Status status = catalog.GetTable(table_name, &table);
+  if (!status.ok()) {
+    return status;
+  }
+  const int num_columns = table->NumColumns();
+  std::vector<int> column_indices(num_columns);
+  std::iota(column_indices.begin(), column_indices.end(), 0);
+  absl::StatusOr<std::unique_ptr<googlesql::EvaluatorTableIterator>> iterator =
+      table->CreateEvaluatorTableIterator(column_indices);
+  if (!iterator.ok()) {
+    return iterator.status();
+  }
+  std::vector<std::vector<googlesql::Value>> rows;
+  while ((*iterator)->NextRow()) {
+    std::vector<googlesql::Value> row;
+    row.reserve(num_columns);
+    for (int i = 0; i < num_columns; ++i) {
+      row.push_back((*iterator)->GetValue(i));
+    }
+    rows.push_back(std::move(row));
+  }
+  if (!(*iterator)->Status().ok()) {
+    return (*iterator)->Status();
+  }
+  return rows;
+}
+
 // Returns the rows of `rows` whose first value is `value`.
 std::vector<Row> RowsStartingWith(const std::vector<Row>& rows,
                                   const std::string& value) {
@@ -165,7 +205,6 @@ std::unique_ptr<const Schema> CreatePlacementSchema(
   ABSL_CHECK_OK(schema.status());  // crash ok
   return std::move(*schema);
 }
-
 TEST(InformationSchemaCatalogTest, ColumnsMetadataCount) {
   Schema schema;
   SpannerSysCatalog spanner_sys_catalog;
@@ -701,6 +740,39 @@ TEST(InformationSchemaCatalogTest, PGPrivilegesAreFilteredByGrantee) {
                                    Row{"parent", "a", "SELECT"}));
   EXPECT_THAT(ReadTable(catalog, "enabled_roles"),
               UnorderedElementsAre(Row{"parent", "NO"}, Row{"reader", "NO"}));
+}
+
+TEST(InformationSchemaCatalogTest, DatabaseOptionsScoreVersionGoogleSQL) {
+  googlesql::TypeFactory type_factory;
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<const Schema> schema,
+      test::CreateSchemaFromDDL(
+          {"ALTER DATABASE db SET OPTIONS (score_version = 1)"},
+          &type_factory));
+  EXPECT_THAT(ReadDatabaseOptionsRows(*schema, InformationSchemaCatalog::kName,
+                                      "DATABASE_OPTIONS"),
+              IsOkAndHolds(UnorderedElementsAre(
+                  std::vector<googlesql::Value>{
+                      String(""), String(""), String("database_dialect"),
+                      String("STRING"), String("GOOGLE_STANDARD_SQL")},
+                  std::vector<googlesql::Value>{
+                      String(""), String(""), String("score_version"),
+                      String("INT64"), String("1")})));
+}
+
+TEST(InformationSchemaCatalogTest, DatabaseOptionsScoreVersionResetGoogleSQL) {
+  googlesql::TypeFactory type_factory;
+  GOOGLESQL_ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<const Schema> schema,
+      test::CreateSchemaFromDDL(
+          {"ALTER DATABASE db SET OPTIONS (score_version = 1)",
+           "ALTER DATABASE db SET OPTIONS (score_version = NULL)"},
+          &type_factory));
+  EXPECT_THAT(ReadDatabaseOptionsRows(*schema, InformationSchemaCatalog::kName,
+                                      "DATABASE_OPTIONS"),
+              IsOkAndHolds(UnorderedElementsAre(std::vector<googlesql::Value>{
+                  String(""), String(""), String("database_dialect"),
+                  String("STRING"), String("GOOGLE_STANDARD_SQL")})));
 }
 
 }  // namespace

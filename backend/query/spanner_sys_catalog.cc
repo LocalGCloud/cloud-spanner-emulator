@@ -43,7 +43,7 @@
 #include "backend/stats/system_stats_collector.h"
 #include "common/config.h"
 #include "common/constants.h"
-#include "googlesql/base/clock.h"
+#include "absl/time/clock_interface.h"
 
 namespace google {
 namespace spanner {
@@ -208,7 +208,7 @@ void SpannerSysCatalog::ServeStatistics(
             columns, column_values, rows.size(),
             /*end_status=*/absl::OkStatus(), /*filter_column_idxs=*/{},
             /*cancel_cb=*/[]() {}, /*set_deadline_cb=*/[](absl::Time) {},
-            googlesql_base::Clock::RealClock());
+            &absl::Clock::GetRealClock());
       });
 }
 

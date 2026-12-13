@@ -28,6 +28,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/clock_interface.h"
 #include "common/errors.h"
 #include "frontend/entities/instance_partition.h"
 
@@ -70,7 +71,7 @@ absl::StatusOr<std::shared_ptr<InstancePartition>>
 InstancePartitionManager::CreateInstancePartition(
     const std::string& partition_uri,
     const instance_api::InstancePartition& partition_proto) {
-  const absl::Time now = googlesql_base::Clock::RealClock()->TimeNow();
+  const absl::Time now = absl::Clock::GetRealClock().TimeNow();
   return CreateInstancePartition(partition_uri, partition_proto, now, now);
 }
 

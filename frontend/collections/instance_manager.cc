@@ -29,6 +29,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/clock_interface.h"
 #include "common/errors.h"
 #include "frontend/common/labels.h"
 #include "googlesql/base/status_macros.h"
@@ -70,7 +71,7 @@ absl::StatusOr<std::shared_ptr<Instance>> InstanceManager::GetInstance(
 absl::StatusOr<std::shared_ptr<Instance>> InstanceManager::CreateInstance(
     const std::string& instance_uri,
     const instance_api::Instance& instance_proto) {
-  const absl::Time now = googlesql_base::Clock::RealClock()->TimeNow();
+  const absl::Time now = absl::Clock::GetRealClock().TimeNow();
   return CreateInstance(instance_uri, instance_proto, now, now);
 }
 

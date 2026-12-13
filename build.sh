@@ -171,7 +171,7 @@ BUILDKIT_CONFIG="$SCRIPT_DIR/build/docker/buildkitd.toml"
 # Never change the legacy value: it names caches created before epochs existed.
 LEGACY_TOOLCHAIN_CACHE_EPOCH="ubuntu22-gcc13-bazel7.6.1"
 # Change only this default when the Ubuntu base, GCC, or Bazel changes.
-DEFAULT_TOOLCHAIN_CACHE_EPOCH="ubuntu22-gcc13-bazel7.6.1"
+DEFAULT_TOOLCHAIN_CACHE_EPOCH="ubuntu22-gcc13-bazel9.3.2"
 TOOLCHAIN_CACHE_EPOCH="${SPANNER_TOOLCHAIN_CACHE_EPOCH:-$DEFAULT_TOOLCHAIN_CACHE_EPOCH}"
 case "$TOOLCHAIN_CACHE_EPOCH" in
   ''|*[!A-Za-z0-9._-]*)

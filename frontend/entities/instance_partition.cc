@@ -22,6 +22,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
 #include "frontend/converters/time.h"
 #include "google/spanner/admin/instance/v1/spanner_instance_admin.pb.h"
@@ -38,7 +39,7 @@ InstancePartition::InstancePartition(const std::string& name,
                                      const std::string& display_name,
                                      int32_t node_count,
                                      int32_t processing_units,
-                                     googlesql_base::Clock* clock)
+                                     absl::Clock* clock)
     : name_(name),
       config_(config),
       display_name_(display_name),

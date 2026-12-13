@@ -66,7 +66,7 @@ ENV BAZEL_CXXOPTS="-std=c++20"
 
 # Install Bazel directly (not via bazelisk) to avoid x509 TLS errors in
 # restricted network environments.
-ARG BAZEL_VERSION=7.6.1
+ARG BAZEL_VERSION=9.3.2
 ARG BAZEL_SOURCE=.bazelversion
 COPY ${BAZEL_SOURCE} /tmp/bazel-source/
 RUN case "${TARGETARCH}" in \

@@ -816,7 +816,8 @@ TEST_F(DdlTest, CreateVectorIndexUsingScann) {
 
   GOOGLESQL_ASSERT_OK_AND_ASSIGN(
       DDLStatementList statements,
-      base_helper_.Translator()->TranslateForEmulator(parsed_statements));
+      base_helper_.Translator()->TranslateForEmulator(
+          parsed_statements, {.enable_vector_index = true}));
   ASSERT_THAT(statements.statement(), SizeIs(1));
   google::spanner::emulator::backend::ddl::CreateVectorIndex expected;
   ASSERT_TRUE(google::protobuf::TextFormat::ParseFromString(
@@ -1808,7 +1809,8 @@ TranslatePlacementDdl(DdlTestHelper& helper, const std::string& input,
                       const TranslationOptions& options = {
                           .enable_if_not_exists = true,
                           .enable_data_placement = true,
-                          .enable_per_placement_routing_metadata = true}) {
+                          .enable_per_placement_routing_metadata = true,
+                          .enable_vector_index = true}) {
   interfaces::ParserBatchOutput parsed_statements = helper.Parser()->ParseBatch(
       interfaces::ParserParamsBuilder(input).Build());
   if (!parsed_statements.global_status().ok()) {
@@ -2214,7 +2216,7 @@ TEST_F(DdlTest, PrintVectorIndex) {
       &input));
   EXPECT_THAT(base_helper_.SchemaPrinter()->PrintDDLStatements(input),
               IsOkAndHolds(ElementsAre(
-                  "CREATE INDEX vec_idx ON items USING scann (embedding) "
+                  "CREATE INDEX vec_idx ON items USING ScaNN (embedding) "
                   "INCLUDE (\"Name\") WITH (distance_type = 'COSINE', "
                   "tree_depth = 2) WHERE (embedding IS NOT NULL)")));
 }

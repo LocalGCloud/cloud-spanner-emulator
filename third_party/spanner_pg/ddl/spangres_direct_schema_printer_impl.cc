@@ -215,10 +215,6 @@ class SpangresSchemaPrinterImpl : public SpangresSchemaPrinter {
       const google::spanner::emulator::backend::ddl::DropSequence& statement) const;
   absl::StatusOr<std::string> PrintCreateIndex(
       const google::spanner::emulator::backend::ddl::CreateIndex& statement) const;
-  // Prints a vector index as <CREATE INDEX ... USING scann>.
-  absl::StatusOr<std::string> PrintCreateVectorIndex(
-      const google::spanner::emulator::backend::ddl::CreateVectorIndex& statement)
-      const;
   absl::StatusOr<std::string> PrintAlterIndex(
       const google::spanner::emulator::backend::ddl::AlterIndex& statement) const;
   absl::StatusOr<std::string> PrintCreateSchema(
@@ -375,9 +371,6 @@ SpangresSchemaPrinterImpl::PrintDDLStatement(
       return WrapOutput(PrintDropIndex(statement.drop_index()));
     case google::spanner::emulator::backend::ddl::DDLStatement::kCreateIndex:
       return WrapOutput(PrintCreateIndex(statement.create_index()));
-    case google::spanner::emulator::backend::ddl::DDLStatement::kCreateVectorIndex:
-      return WrapOutput(
-          PrintCreateVectorIndex(statement.create_vector_index()));
     case google::spanner::emulator::backend::ddl::DDLStatement::kAlterIndex:
       return WrapOutput(PrintAlterIndex(statement.alter_index()));
     case google::spanner::emulator::backend::ddl::DDLStatement::kCreateSchema:
@@ -1614,58 +1607,6 @@ absl::StatusOr<std::string> AddOriginalExpression(
                 ")", sort_order);
 }
 }  // namespace
-
-absl::StatusOr<std::string> SpangresSchemaPrinterImpl::PrintCreateVectorIndex(
-    const google::spanner::emulator::backend::ddl::CreateVectorIndex& statement)
-    const {
-  std::string if_not_exists = "";
-  if (statement.existence_modifier() ==
-      google::spanner::emulator::backend::ddl::IF_NOT_EXISTS) {
-    if_not_exists = "IF NOT EXISTS ";
-  }
-
-  std::string include = "";
-  if (!statement.stored_column_definition().empty()) {
-    std::vector<std::string> include_columns;
-    for (const google::spanner::emulator::backend::ddl::StoredColumnDefinition&
-             column : statement.stored_column_definition()) {
-      include_columns.push_back(QuoteIdentifier(column.name()));
-    }
-    include = StrCat(" INCLUDE (", absl::StrJoin(include_columns, ", "), ")");
-  }
-
-  std::string with = "";
-  if (!statement.set_options().empty()) {
-    std::vector<std::string> options;
-    for (const google::spanner::emulator::backend::ddl::SetOption& option :
-         statement.set_options()) {
-      options.push_back(FormatOptionAsNameValuePair(option));
-    }
-    with = StrCat(" WITH (", absl::StrJoin(options, ", "), ")");
-  }
-
-  std::vector<std::string> conditions;
-  for (const std::string& column : statement.null_filtered_column()) {
-    conditions.push_back(CreateNotNullCondition(column));
-  }
-  std::string where = "";
-  if (!conditions.empty()) {
-    where = Substitute(" WHERE ($0)", absl::StrJoin(conditions, " AND "));
-  }
-
-  return StrCat(
-      "CREATE INDEX ", if_not_exists,
-      QuoteIdentifier(GetSchemaLocalName(statement.index_name())), " ON ",
-      QuoteQualifiedIdentifier(statement.index_base_name()), " USING ",
-      internal::PostgreSQLConstants::kVectorIndexAccessMethod, " (",
-      absl::StrJoin(statement.key(), ", ",
-                    [](std::string* out,
-                       const google::spanner::emulator::backend::ddl::
-                           KeyPartClause& key) {
-                      absl::StrAppend(out, QuoteIdentifier(key.key_name()));
-                    }),
-      ")", include, with, where);
-}
 
 absl::StatusOr<std::string> SpangresSchemaPrinterImpl::PrintCreateIndex(
     const google::spanner::emulator::backend::ddl::CreateIndex& statement) const {

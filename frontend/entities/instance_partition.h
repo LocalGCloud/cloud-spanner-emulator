@@ -22,9 +22,9 @@
 
 #include "absl/base/thread_annotations.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
 #include "google/spanner/admin/instance/v1/spanner_instance_admin.pb.h"
-#include "googlesql/base/clock.h"
 
 namespace google {
 namespace spanner {
@@ -39,7 +39,7 @@ class InstancePartition {
  public:
   InstancePartition(const std::string& name, const std::string& config,
                     const std::string& display_name, int32_t node_count,
-                    int32_t processing_units, googlesql_base::Clock* clock);
+                    int32_t processing_units, absl::Clock* clock);
   InstancePartition(const std::string& name, const std::string& config,
                     const std::string& display_name, int32_t node_count,
                     int32_t processing_units, absl::Time create_time,

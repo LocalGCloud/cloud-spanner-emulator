@@ -40,7 +40,7 @@ cc_library(
         ":javacc_search_query_parser",
         ":tokenizer",
         "//common:errors",
-        "@@googlesql~~googlesql_http_archive_deps~icu//:headers",
+        "@icu//:headers",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/status",
@@ -145,7 +145,7 @@ cc_library(
         "@com_google_googlesql//googlesql/public:token_list_util",
         "@com_google_googlesql//googlesql/public:value",
         "@com_google_googlesql//googlesql/public/functions:string",
-        "@@googlesql~~googlesql_http_archive_deps~icu//:headers",
+        "@icu//:headers",
     ],
 )
 

@@ -54,7 +54,7 @@ cc_library(
         "@com_google_absl//absl/strings:cord",
         "@com_google_googlesql//googlesql/base:status",
         "@com_google_snappy//:snappy",
-        "@net_zstd//:zstdlib",
+        "@zstd",
         "@zlib",
     ],
 )

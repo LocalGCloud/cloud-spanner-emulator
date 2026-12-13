@@ -21,10 +21,10 @@
 
 #include "absl/strings/string_view.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/clock_interface.h"
 #include "absl/time/time.h"
 #include "frontend/common/labels.h"
 #include "google/spanner/admin/instance/v1/spanner_instance_admin.pb.h"
-#include "googlesql/base/clock.h"
 
 namespace google {
 namespace spanner {
@@ -39,7 +39,7 @@ class Instance {
  public:
   Instance(const std::string& name, const std::string config,
            const std::string& display_name, int32_t processing_units,
-           Labels labels, googlesql_base::Clock* clock)
+           Labels labels, absl::Clock* clock)
       : name_(name),
         config_(config),
         display_name_(display_name),
